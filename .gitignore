@@ -1,0 +1,35 @@
+# Зависимости Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv
+venv/
+env/
+pip-log.txt
+pip-delete-this-file.txt
+
+# Docker и переменные окружения
+.env
+!.env.example
+!backend/entrypoint.sh 
+!docker-compose.override.yml
+
+# Данные и кэш
+/data/
+/cache/
+
+# База данных
+# Запрет на коммит файлов томов Postgres
+pg_data/
+postgres_data/
+
+# Сборка фронтенда
+/build
+/dist
+/node_modules
+
+# Редакторы и системы контроля версий
+.idea/
+.vscode/
+.DS_Store
