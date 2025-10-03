@@ -1,0 +1,18 @@
+# Использование легковесного базового образа Python
+FROM python:3.11-slim
+
+# Установка переменных окружения
+ENV PYTHONUNBUFFERED 1
+ENV APP_HOME /app
+WORKDIR $APP_HOME
+
+# Копирование и установка зависимостей
+COPY rule-engine/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Копирование исходного кода приложения
+COPY rule-engine/src ./src
+
+# Запуск приложения с помощью Uvicorn
+# 0.0.0.0, чтобы быть доступным снаружи контейнера
+CMD ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8080"]
