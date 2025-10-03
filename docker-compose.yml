@@ -1,33 +1,24 @@
 services:
-  # ------------------------------------------------------------------
-  # 1. PostgreSQL Database - Хранение правил и журнала (Alert Log)
-  # ------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
     container_name: radar-postgres
     restart: always
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: fraud_db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
     ports:
-      - "5432:5432"
+      - "${DB_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
-  # ------------------------------------------------------------------
-  # 2. Redis - Кэш для активных правил (быстрый доступ)
-  # ------------------------------------------------------------------
   redis:
     image: redis:7-alpine
     container_name: radar-redis
     restart: always
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT}:6379"
 
-  # ------------------------------------------------------------------
-  # 3. Apache Kafka & Zookeeper - Потоковая обработка
-  # ------------------------------------------------------------------
   zookeeper:
     image: 'confluentinc/cp-zookeeper:7.5.0'
     container_name: zookeeper
@@ -52,15 +43,12 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true" # Для MVP это упростит работу
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
-  # ------------------------------------------------------------------
-  # 4. Rule Engine (Spring Boot) - Ядро платформы
-  # ------------------------------------------------------------------
   rule-engine:
     build:
-      context: ./rule-engine
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: rule-engine/Dockerfile.backend
     container_name: radar-rule-engine
     restart: on-failure
     depends_on:
@@ -68,20 +56,19 @@ services:
       - kafka
       - redis
     ports:
-      - "8080:8080"
-    # Переменные окружения для Spring Boot (должны соответствовать .env и настройкам DB/Kafka выше)
+      - "${APP_PORT}:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fraud_db
-      SPRING_DATASOURCE_USERNAME: user
-      SPRING_DATASOURCE_PASSWORD: password
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092 # Внутренний адрес в сети Docker
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092 
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      # Дополнительные настройки Spring
+    volumes:
+      - ./rule-engine/src:/app/src 
 
-  # ------------------------------------------------------------------
-  # 5. Kafka UI - Опционально для мониторинга топиков
-  # ------------------------------------------------------------------
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui

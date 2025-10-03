@@ -46,7 +46,6 @@ docker compose up -d --build
 - Kafka (Broker)
 - PostgreSQL 16 (для хранения правил и журнала)
 - Redis 7 (для кэширования активных правил)
-- Java 21 / Spring Boot 3 (Rule Engine)
 
 **Переменные окружения (требуются в `.env`):**
 <br>Переменные для подключения к сервисам определены в `docker-compose.yml` и должны быть синхронизированы в `.env` файле для сервиса `rule-engine`.
@@ -125,7 +124,7 @@ docker compose up -d --build
 ```
 
 ## Технологический стек
-- Backend/Rule Engine: `Java (Spring Boot)`
+- Backend/Rule Engine: `Python`, `FastAPI`
 - Messaging: `Apache Kafka`
 - Database: `PostgreSQL`
 - Caching/State: `Redis`
@@ -137,21 +136,27 @@ docker compose up -d --build
 ```text
 .
 ├── Makefile
-├── rule-engine/                           # Rule Engine Service (Spring Boot)
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/
-│   │   │   │   └── com/radar/
-│   │   │   │       ├── controller/        # REST API для правил и логов
-│   │   │   │       ├── model/             # Сущности БД (Rule, AlertLog)
-│   │   │   │       ├── service/           # Бизнес-логика, Rule Engine Core
-│   │   │   │       ├── repository/        # Spring Data JPA
-│   │   │   │       └── kafka/             # Consumer/Producer (Transaction/Alert)
-│   │   │   └── resources/
-│   │   │       └── application.yml        # Конфигурация Spring Boot
-│   └── Dockerfile
-├── docker-compose.yml                     # Сборка и запуск Rule Engine, Kafka, Postgres, Redis
+├── rule-engine/
+│   ├── src/                             # Исходный код Python-приложения
+│   │   ├── api/                         # REST API (Flask/FastAPI маршруты)
+│   │   │   ├── rules_routes.py          # CRUD операции для правил
+│   │   │   └── alerts_routes.py         # Маршруты для получения журнала оповещений
+│   │   ├── core/                        # Ядро бизнес-логики
+│   │   │   └── rule_evaluator.py        # Логика проверки транзакции против правил
+│   │   ├── consumers/                   # Потребители Kafka
+│   │   │   └── transaction_consumer.py  # Чтение из 'raw_transactions'
+│   │   ├── models/                      # Модели данных (SQLAlchemy)
+│   │   │   ├── __init__.py
+│   │   │   └── db_models.py             # Классы Rule и AlertLog
+│   │   ├── services/                    # Вспомогательные сервисы
+│   │   │   ├── db_service.py            # Общение с PostgreSQL (CRUD)
+│   │   │   └── cache_service.py         # Общение с Redis
+│   │   ├── __init__.py                  # Инициализация приложения (app factory)
+│   │   └── app.py                       # Главный файл запуска (для Gunicorn/Uvicorn)
+│   ├── requirements.txt                 # Зависимости Python (kafka-python, sqlalchemy, flask/fastapi)
+│   └── Dockerfile.backend               # Dockerfile для сборки Python-образа
+├── docker-compose.yml
 ├── .env.example
-├── README.md
+├── README.md                            # Текущий файл
 └── .gitignore
 ```
