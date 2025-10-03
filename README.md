@@ -16,9 +16,9 @@
 ⚠️ Убедитесь, что **Docker** и **Docker Compose** установлены в вашей системе.
 
 ```bash
-# 1. Клонирование репозитория
-git clone <URL_ВАШЕГО_РЕПОЗИТОРИЯ>
-cd financial-radar
+git clone https://github.com/denis-42ds/financial_radar.git
+cd financial_radar
+```
 
 ## Запуск всех сервисов (Kafka, Postgres, Redis, Rule Engine)
 docker compose up -d --build
