@@ -5,11 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
-from models.schemas import RuleCreate, RuleUpdate, RuleResponse
-from models.db_models import Rule
-from services.db_service import get_db, session_scope
-
-from services.cache_service import rule_cache_service
+from ..models.schemas import RuleCreate, RuleUpdate, RuleResponse
+from ..models.db_models import Rule
+from ..services.db_service import get_db, session_scope
+from ..services.cache_service import rule_cache_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/rules")

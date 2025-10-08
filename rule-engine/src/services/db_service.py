@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from contextlib import contextmanager
 from datetime import datetime
 
-from models.db_models import Base, Rule, AlertLog
+from ..models.db_models import Base, Rule, AlertLog
 
 logger = logging.getLogger(__name__)
 

@@ -7,8 +7,8 @@ from typing import List, Dict, Any
 
 import redis
 from sqlalchemy.orm import Session
-from models.db_models import Rule
-from services.db_service import session_scope
+from ..models.db_models import Rule
+from .db_service import session_scope  # services
 
 logger = logging.getLogger(__name__)
 
