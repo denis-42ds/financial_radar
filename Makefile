@@ -1,8 +1,8 @@
-# Переменные
 COMPOSE_FILE = docker-compose.yml
 PROJECT_NAME = financial-radar
 
-# Основные команды
+.PHONY: up down build logs restart stop produce-test
+
 up:
 	docker compose -f $(COMPOSE_FILE) up -d --build
 
@@ -25,9 +25,5 @@ stop:
 # Используем kafka-console-producer внутри контейнера kafka
 produce-test:
 	@echo "--- Отправка тестовой транзакции в топик raw_transactions ---"
-	docker exec -i kafka /bin/kafka-console-producer --broker-list kafka:29092 --topic raw_transactions <<EOF
-{"correlation_id": "tx-test-high-$$RANDOM", "sender_id": 1001, "recipient_id": 2001, "amount": 9999.99, "currency": "USD", "timestamp": $$(date +%s)}
-EOF
+	docker exec -i kafka /bin/bash -c "echo '{\"correlation_id\": \"tx-test-high-$$(date +%s%N)\", \"sender_id\": 1001, \"recipient_id\": 2001, \"amount\": 9999.99, \"currency\": \"USD\", \"timestamp\": $$(date +%s)}' | /bin/kafka-console-producer --broker-list kafka:29092 --topic raw_transactions"
 	@echo "--- Тестовая транзакция отправлена. Проверьте логи radar-rule-engine. ---"
-
-.PHONY: up down build logs restart stop produce-test

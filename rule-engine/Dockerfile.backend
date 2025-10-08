@@ -1,18 +1,21 @@
-# Использование легковесного базового образа Python
-FROM python:3.11-slim
+# rule-engine/Dockerfile.backend
 
-# Установка переменных окружения
+FROM python:3.10-slim
+
 ENV PYTHONUNBUFFERED 1
 ENV APP_HOME /app
 WORKDIR $APP_HOME
 
-# Копирование и установка зависимостей
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY rule-engine/requirements.txt .
+
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Копирование исходного кода приложения
 COPY rule-engine/src ./src
 
-# Запуск приложения с помощью Uvicorn
-# 0.0.0.0, чтобы быть доступным снаружи контейнера
 CMD ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8080"]
+
