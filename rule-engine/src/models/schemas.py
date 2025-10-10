@@ -7,32 +7,30 @@ from typing import Optional, Dict, Any
 # --- 1. Схемы для Управления Правилами (Rule CRUD) ---
 
 class RuleBase(BaseModel):
-    """Базовая схема для правила."""
+    """Базовая схема для гибкого правила (использует JSON-параметры)."""
     name: str = Field(..., max_length=100, description="Уникальное имя правила.")
-    type: str = Field(..., description="Тип правила (MVP: THRESHOLD).")
-    field: str = Field(..., description="Поле транзакции для проверки (e.g., 'amount', 'sender_id').")
-    operator: str = Field(..., description="Оператор сравнения (e.g., 'GREATER_THAN', 'EQUALS').")
-    value: float = Field(..., description="Пороговое значение.")
+    type: str = Field(..., description="Тип правила (THRESHOLD, PATTERN, COMPOSITE).")
+    priority: int = Field(100, ge=1, description="Приоритет (меньше = выше).")
+
+    params: Dict[str, Any] = Field(..., description="JSON-конфигурация для движка.")
 
 class RuleCreate(RuleBase):
-    """Схема для создания нового правила (включает статус по умолчанию)."""
+    """Схема для создания нового правила."""
     status: str = Field("ACTIVE", description="Статус правила: ACTIVE, INACTIVE.")
 
 class RuleUpdate(BaseModel):
     """Схема для обновления существующего правила (все поля опциональны)."""
     name: Optional[str] = None
-    field: Optional[str] = None
-    operator: Optional[str] = None
-    value: Optional[float] = None
+    priority: Optional[int] = None
+    params: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
 
 class RuleResponse(RuleCreate):
-    """Схема ответа для правила (включает ID и временные метки)."""
-    rule_id: int
+    """Схема ответа для правила."""
+    id: str
     created_at: datetime
     updated_at: datetime
 
-    # Конфигурация Pydantic для работы с ORM-объектами SQLAlchemy
     class Config:
         from_attributes = True
 
@@ -55,7 +53,7 @@ class AlertLogResponse(BaseModel):
     """Схема ответа для записи в журнале оповещений."""
     log_id: int
     correlation_id: str
-    rule_id_triggered: int
+    rule_id_triggered: str
     transaction_details: Dict[str, Any]
     status: str
     timestamp: datetime

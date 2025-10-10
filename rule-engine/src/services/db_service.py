@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from contextlib import contextmanager
 from datetime import datetime
 
-from ..models.db_models import Base, Rule, AlertLog
+from ..models.db_models import Base, FlexibleRule, AlertLog, TransactionResult
 
 logger = logging.getLogger(__name__)
 
@@ -32,42 +32,49 @@ def init_db():
         logger.info("Таблицы базы данных успешно созданы или уже существовали.")
     except Exception as e:
         logger.error(f"Ошибка при инициализации базы данных: {e}", exc_info=True)
-
         raise
 
 def seed_initial_rules():
-    """Добавляет начальные правила (сидирование) для MVP."""
+    """Добавляет начальные правила (сидирование), используя гибкую модель."""
     logger.info("Начало сидирования правил в базу данных.")
     rules_to_add = []
 
     try:
         with session_scope() as session:
-
-            if not session.query(Rule).filter(Rule.name == "High_USD_Transaction").first():
-                rules_to_add.append(Rule(
-                    name="High_USD_Transaction",
+            RuleModel = FlexibleRule
+            
+            if not session.query(RuleModel).filter(RuleModel.name == "High_Amount_Threshold").first():
+                rules_to_add.append(RuleModel(
+                    name="High_Amount_Threshold",
                     type="THRESHOLD",
-                    field="amount",
-                    operator="GREATER_THAN",
-                    value=5000.00,
-                    status="ACTIVE"
+                    priority=10,
+                    status="ACTIVE",
+                    params={
+                        "field": "amount",
+                        "operator": "GREATER_THAN",
+                        "value": 5000.00
+                    }
                 ))
 
-            if not session.query(Rule).filter(Rule.name == "Zero_Amount_Check").first():
-                rules_to_add.append(Rule(
-                    name="Zero_Amount_Check",
-                    type="THRESHOLD",
-                    field="amount",
-                    operator="EQUALS",
-                    value=0.00,
-                    status="ACTIVE"
+            if not session.query(RuleModel).filter(RuleModel.name == "Multiple_Small_Transfers").first():
+                rules_to_add.append(RuleModel(
+                    name="Multiple_Small_Transfers",
+                    type="PATTERN",
+                    priority=50,
+                    status="ACTIVE",
+                    params={
+                        "window_minutes": 10,
+                        "min_count": 5,
+                        "max_amount": 500.00,
+                        "group_by": "sender_id"
+                    }
                 ))
 
             if rules_to_add:
                 session.add_all(rules_to_add)
 
                 for rule in rules_to_add:
-                     logger.info(f"Сидирование: Добавлено правило '{rule.name}' ({rule.field} {rule.operator} {rule.value}).")
+                    logger.info(f"Сидирование: Добавлено правило '{rule.name}' ({rule.type}, Приоритет: {rule.priority}).")
 
             else:
                 logger.info("Сидирование: Начальные правила уже существуют, пропуск.")
