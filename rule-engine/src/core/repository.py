@@ -6,14 +6,14 @@ from typing import List, Dict, Type
 from sqlalchemy.sql import select
 from ..services.db_service import session_scope
 from ..models.db_models import FlexibleRule
-from .rules import Rule, ThresholdRule
+from .rules import Rule, ThresholdRule, PatternRule
 
 logger = logging.getLogger(__name__)
 
 # Словарь для маппинга 'тип правила' -> 'класс правила'
 RULE_TYPE_MAPPING: Dict[str, Type[Rule]] = {
     'THRESHOLD': ThresholdRule,
-    # 'PATTERN': PatternRule,   <-- Будут добавлены позже
+    'PATTERN': PatternRule,
     # 'COMPOSITE': CompositeRule <-- Будут добавлены позже
 }
 
@@ -69,7 +69,7 @@ class RuleRepository:
             db_rules = session.scalars(
                 select(FlexibleRule)
                 .filter(FlexibleRule.status == 'ACTIVE')
-                .order_by(FlexibleRule.priority.asc()) # Сортируем по приоритету
+                .order_by(FlexibleRule.priority.asc())
             ).all()
 
             new_rules_cache: List[Rule] = []
