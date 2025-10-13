@@ -6,11 +6,10 @@ uvicorn[standard]==0.30.1
 
 # Работа с базой данных
 SQLAlchemy==2.0.30
-psycopg2-binary==2.9.9 # PostgreSQL драйвер
+psycopg2-binary==2.9.9
 
 # Работа с Kafka
-# confluent-kafka-python==2.4.0
-kafka-python
+kafka-python==2.2.15
 
 # Работа с Redis
 redis==5.0.4

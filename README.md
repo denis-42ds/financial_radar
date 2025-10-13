@@ -160,3 +160,19 @@ cd financial_radar
 ├── README.md                            # Текущий файл
 └── .gitignore
 ```
+
+## База данных
+Команда для входа в контейнер с БД
+<br/>`docker exec -it radar-postgres psql -U user -d fraud_db`
+
+**Структура базы данных**
+
+```Bash
+ Schema |        Name         | Type  | Owner 
+--------+---------------------+-------+-------
+ public | alert_log           | table | user
+ public | rules               | table | user
+ public | transaction_results | table | user
+(3 rows)
+```
+

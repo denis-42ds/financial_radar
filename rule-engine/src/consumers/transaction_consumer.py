@@ -3,6 +3,7 @@
 import os
 import logging
 import json
+import time
 from threading import Thread
 from typing import Optional, Any
 from kafka import KafkaConsumer, errors
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
 KAFKA_TOPIC = "raw_transactions"
 KAFKA_GROUP_ID = "fraud_detection_group"
-KAFKA_TIMEOUT_MS = 1000
+KAFKA_TIMEOUT_MS: int = -1
 
 class TransactionConsumer(Thread):
     """
@@ -30,6 +31,9 @@ class TransactionConsumer(Thread):
         self.consumer: Optional[KafkaConsumer] = None
 
         try:
+            logger.info("Пауза 5 секунд, чтобы убедиться в готовности координатора Kafka.")
+            time.sleep(5)
+
             self.consumer = KafkaConsumer(
                 KAFKA_TOPIC,
                 bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS.split(','),
