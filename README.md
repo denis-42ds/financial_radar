@@ -23,8 +23,6 @@ cd financial_radar
 ## Запуск всех сервисов (Kafka, Postgres, Redis, Rule Engine)
 `docker compose up -d --build`, либо `make up`
 
-**Rule Engine API** будет доступен по адресу: [http://localhost:8080](http://localhost:8080)
-
 **Kafka UI** (для мониторинга топиков) будет доступен по адресу: [http://localhost:9021](http://localhost:9021)
 
 **FastAPI Swagger UI** будет доступен по адресу: [http://localhost:8080/docs](http://localhost:8080/docs)

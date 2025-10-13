@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from ..models.schemas import RuleCreate, RuleUpdate, RuleResponse
-from ..models.db_models import Rule
+from ..models.db_models import FlexibleRule
 from ..services.db_service import get_db, session_scope
 from ..services.cache_service import rule_cache_service
 
@@ -22,7 +22,7 @@ def create_rule(
     """Создает новое правило обнаружения мошенничества."""
     logger.info(f"Получен запрос на создание правила: {rule_data.name}")
 
-    if db.query(Rule).filter(Rule.name == rule_data.name).first():
+    if db.query(FlexibleRule).filter(FlexibleRule.name == rule_data.name).first():
         logger.warning(f"Правило с именем '{rule_data.name}' уже существует.")
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -30,7 +30,7 @@ def create_rule(
         )
 
     try:
-        new_rule = Rule(**rule_data.model_dump())
+        new_rule = FlexibleRule(**rule_data.model_dump())
         db.add(new_rule)
         db.flush()
         db.refresh(new_rule)
@@ -46,7 +46,7 @@ def create_rule(
 @router.get("/", response_model=List[RuleResponse])
 def read_rules(db: Session = Depends(get_db)):
     """Возвращает список всех правил."""
-    rules = db.query(Rule).all()
+    rules = db.query(FlexibleRule).all()
     logger.info(f"Запрос списка правил: возвращено {len(rules)} правил.")
     return rules
 
@@ -59,7 +59,7 @@ def update_rule(
 ):
     """Обновляет существующее правило по ID."""
     logger.info(f"Получен запрос на обновление правила ID: {rule_id}")
-    rule = db.query(Rule).filter(Rule.rule_id == rule_id).first()
+    rule = db.query(FlexibleRule).filter(FlexibleRule.rule_id == rule_id).first()
 
     if not rule:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Правило не найдено.")
@@ -86,7 +86,7 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     """Удаляет правило по ID."""
     logger.warning(f"Получен запрос на удаление правила ID: {rule_id}")
 
-    rule = db.query(Rule).filter(Rule.rule_id == rule_id).first()
+    rule = db.query(FlexibleRule).filter(FlexibleRule.rule_id == rule_id).first()
 
     if not rule:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Правило не найдено.")
