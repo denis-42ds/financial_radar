@@ -6,7 +6,7 @@ from typing import List, Dict, Type
 from sqlalchemy.sql import select
 from ..services.db_service import session_scope
 from ..models.db_models import FlexibleRule
-from .rules import Rule, ThresholdRule, PatternRule
+from .rules import Rule, ThresholdRule, PatternRule, MLRule, CompositeRule
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +14,8 @@ logger = logging.getLogger(__name__)
 RULE_TYPE_MAPPING: Dict[str, Type[Rule]] = {
     'THRESHOLD': ThresholdRule,
     'PATTERN': PatternRule,
-    # 'COMPOSITE': CompositeRule <-- Будут добавлены позже
+    'ML': MLRule,
+    'COMPOSITE': CompositeRule, 
 }
 
 class RuleRepository:
@@ -23,7 +24,7 @@ class RuleRepository:
     Поддерживает атомарное горячее обновление.
     """
     def __init__(self, reload_interval_seconds: int = 30):
-        self._rules_cache: List[Rule] = [] # Кэш активных объектов правил
+        self._rules_cache: List[Rule] = []
         self._last_loaded_at: float = 0.0
         self._reload_interval = reload_interval_seconds
 

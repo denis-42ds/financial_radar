@@ -42,7 +42,8 @@ def seed_initial_rules():
     try:
         with session_scope() as session:
             RuleModel = FlexibleRule
-            
+
+            # High_Amount_Threshold
             if not session.query(RuleModel).filter(RuleModel.name == "High_Amount_Threshold").first():
                 rules_to_add.append(RuleModel(
                     name="High_Amount_Threshold",
@@ -56,6 +57,7 @@ def seed_initial_rules():
                     }
                 ))
 
+            # Multiple_Small_Transfers
             if not session.query(RuleModel).filter(RuleModel.name == "Multiple_Small_Transfers").first():
                 rules_to_add.append(RuleModel(
                     name="Multiple_Small_Transfers",
@@ -63,10 +65,36 @@ def seed_initial_rules():
                     priority=50,
                     status="ACTIVE",
                     params={
-                        "window_minutes": 10,
+                        "window_minutes": 1,
                         "min_count": 5,
-                        "max_amount": 500.00,
+                        "max_amount": 100.00,
                         "group_by": "sender_id"
+                    }
+                ))
+
+            # ML_Score_Threshold
+            if not session.query(RuleModel).filter(RuleModel.name == "ML_Score_Threshold").first():
+                rules_to_add.append(RuleModel(
+                    name="ML_Score_Threshold",
+                    type="ML",
+                    priority=30,
+                    status="ACTIVE",
+                    params={
+                        "score_field": "metadata.ml_score",
+                        "threshold": 0.95
+                    }
+                ))
+
+            # Combined_Risk (Приоритет 100 - должен выполняться последним)
+            if not session.query(RuleModel).filter(RuleModel.name == "Combined_Risk").first():
+                rules_to_add.append(RuleModel(
+                    name="Combined_Risk",
+                    type="COMPOSITE",
+                    priority=100,
+                    status="ACTIVE",
+                    params={
+                        "sub_rule_names": ["ML_Score_Threshold", "Multiple_Small_Transfers"], 
+                        "operator": "OR" 
                     }
                 ))
 

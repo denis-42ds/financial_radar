@@ -4,11 +4,10 @@ import logging
 from typing import Optional, Any
 from fastapi import FastAPI
 
-from .services.db_service import init_db, seed_initial_rules
+from .services.db_service import init_db, seed_initial_rules, get_db, session_scope
 from .services.redis_client import init_redis
 from .logging_config import setup_logging
 from .api import rules_routes, alerts_routes
-
 from .core.repository import RuleRepository
 from .core.engine import RuleEngine
 from .consumers.transaction_consumer import TransactionConsumer
@@ -64,11 +63,60 @@ def shutdown_event():
         consumer_thread.join(timeout=3)
         logger.warning("Kafka Consumer остановлен.")
 
+def check_db_health():
+    """Проверяет подключение к PostgreSQL, делая простой запрос."""
+    try:
+        from sqlalchemy import text
+        with session_scope() as session:
+            session.execute(text("SELECT 1"))
+        return "connected"
+    except Exception as e:
+        logger.error(f"PostgreSQL Health Check Failed: {e}", exc_info=True)
+        return "down"
+
+def check_kafka_health():
+    """Проверяет, запущен ли поток Kafka Consumer."""
+    global consumer_thread
+    if consumer_thread and consumer_thread.is_alive():
+        return "connected"
+    return "down"
+
 @app.get("/api/health")
 def health_check():
-    # TODO: Добавить проверку ping Redis/Kafka
-    status = "ok"
-    if redis_cli is None or not redis_cli.ping():
-        status = "redis_down"
+    """
+    Проверяет состояние всех ключевых компонентов: Redis, PostgreSQL, Kafka.
+    """
+    global redis_cli
+    
+    # 1. Проверка Redis
+    redis_status = "down"
+    try:
+        if redis_cli and redis_cli.ping():
+            redis_status = "ok"
+    except Exception:
+        pass
 
-    return {"status": status, "db_status": "connected", "engine_status": "ready"}
+    # 2. Проверка PostgreSQL
+    db_status = check_db_health()
+    
+    # 3. Проверка Kafka
+    kafka_status = check_kafka_health()
+    
+    # 4. Общий статус
+    overall_status = "ok"
+    if redis_status == "down" or db_status == "down" or kafka_status == "down":
+        overall_status = "degraded"
+        
+    if db_status == "down":
+        overall_status = "critical"
+
+
+    return {
+        "status": overall_status, 
+        "engine_status": "ready",
+        "services": {
+            "redis": redis_status, 
+            "postgresql": db_status, 
+            "kafka_consumer": kafka_status
+        }
+    }
