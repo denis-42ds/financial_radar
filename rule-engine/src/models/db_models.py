@@ -2,8 +2,10 @@
 
 import uuid
 from sqlalchemy import Column, Integer, String, Float, DateTime, JSON, Boolean, text
-from sqlalchemy.orm import declarative_base
+from sqlalchemy.orm import declarative_base, Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
 from datetime import datetime
+from typing import Dict, Any
 
 Base = declarative_base()
 
@@ -14,19 +16,14 @@ class FlexibleRule(Base):
     """
     __tablename__ = 'rules'
 
-    # строковый ID (UUID) для единообразия в распределенной системе
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    
-    name = Column(String, nullable=False, unique=True)
-    type = Column(String, nullable=False, default='THRESHOLD')
-    priority = Column(Integer, default=100, nullable=False)
-
-    params = Column(JSON, nullable=False)
-
-    status = Column(String, nullable=False, default='ACTIVE') # 'ACTIVE', 'INACTIVE'
-
-    created_at = Column(DateTime, default=datetime.utcnow, server_default=text("now()"))
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    type: Mapped[str] = mapped_column(String, nullable=False, default='THRESHOLD')
+    priority: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    params: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default='ACTIVE') # 'ACTIVE', 'INACTIVE'
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self):
         return {
@@ -45,27 +42,18 @@ class TransactionResult(Base):
     """
     __tablename__ = 'transaction_results'
 
-    # ID транзакции из входящих данных
-    correlation_id = Column(String, primary_key=True, index=True) 
-    
-    # Итоговый вердикт движка: PROCESSED, ALERT, REVIEWED
-    final_status = Column(String, nullable=False, default='PROCESSED') 
-    
-    # Оригинальная временная метка транзакции
-    tx_timestamp = Column(DateTime, nullable=False) 
-    
-    # Время обработки
-    processed_at = Column(DateTime, default=datetime.utcnow, server_default=text("now()"))
-    
-    # Флаг для админ-панели
-    is_reviewed = Column(Boolean, default=False, nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String, primary_key=True, index=True)
+    final_status: Mapped[str] = mapped_column(String, nullable=False, default='PROCESSED')
+    tx_timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
+    is_reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 class AlertLog(Base):
     """Модель для хранения журнала всех сработавших оповещений (Остается без изменений)."""
     __tablename__ = 'alert_log'
-    log_id = Column(Integer, primary_key=True, autoincrement=True)
-    correlation_id = Column(String, nullable=False, index=True)
-    rule_id_triggered = Column(String, nullable=False)
-    transaction_details = Column(JSON, nullable=False)
-    status = Column(String, nullable=False, default='PENDING')
-    timestamp = Column(DateTime, default=datetime.utcnow, server_default=text("now()"))
+    log_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    correlation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    rule_id_triggered: Mapped[str] = mapped_column(String, nullable=False)
+    transaction_details: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default='PENDING')
+    timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
