@@ -5,7 +5,7 @@ __pycache__/
 *.pyd
 .venv
 venv/
-env/
+*.env/
 pip-log.txt
 pip-delete-this-file.txt
 
@@ -20,7 +20,6 @@ pip-delete-this-file.txt
 /cache/
 
 # База данных
-# Запрет на коммит файлов томов Postgres
 pg_data/
 postgres_data/
 
@@ -33,3 +32,6 @@ postgres_data/
 .idea/
 .vscode/
 .DS_Store
+
+# Временные скрипты
+generate_ml_model_stub.py

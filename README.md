@@ -136,28 +136,44 @@ cd financial_radar
 ```text
 .
 ├── Makefile
+├── resources/
+│   └── models/                          # Модели для ml правила
+│       └── fraud_model_v1.pkl
 ├── rule-engine/
 │   ├── src/                             # Исходный код Python-приложения
 │   │   ├── api/                         # REST API (Flask/FastAPI маршруты)
 │   │   │   ├── rules_routes.py          # CRUD операции для правил
-│   │   │   └── alerts_routes.py         # Маршруты для получения журнала оповещений
+│   │   │   ├── alerts_routes.py         # Маршруты для получения журнала оповещений
+│   │   │   └── __init__.py              # 
 │   │   ├── core/                        # Ядро бизнес-логики
-│   │   │   └── rule_evaluator.py        # Логика проверки транзакции против правил
+│   │   │   ├── engine.py                # 
+│   │   │   ├── feature_builder.py       # 
+│   │   │   ├── repository.py            # 
+│   │   │   ├── rules.py                 # 
+│   │   │   └── __init__.py              # 
 │   │   ├── consumers/                   # Потребители Kafka
-│   │   │   └── transaction_consumer.py  # Чтение из 'raw_transactions'
+│   │   │   ├── transaction_consumer.py  # Чтение из 'raw_transactions'
+│   │   │   └── __init__.py              # 
 │   │   ├── models/                      # Модели данных (SQLAlchemy)
 │   │   │   ├── __init__.py
-│   │   │   └── db_models.py             # Классы Rule и AlertLog
+│   │   │   ├── db_models.py             # Классы Rule и AlertLog
+│   │   │   └── schemas.py               # 
+│   │   ├── schemas/                     # 
+│   │   │   └── rule_schemas.py          # 
 │   │   ├── services/                    # Вспомогательные сервисы
 │   │   │   ├── db_service.py            # Общение с PostgreSQL (CRUD)
-│   │   │   └── cache_service.py         # Общение с Redis
+│   │   │   ├── cache_service.py         # Общение с Redis
+│   │   │   ├── redis_client.py          # 
+│   │   │   └── __init__.py              # 
 │   │   ├── __init__.py                  # Инициализация приложения (app factory)
-│   │   └── app.py                       # Главный файл запуска (для Gunicorn/Uvicorn)
+│   │   ├── app.py                       # Главный файл запуска (для Gunicorn/Uvicorn)
+│   │   └── logging_config.py            # 
 │   ├── requirements.txt                 # Зависимости Python (kafka-python, sqlalchemy, flask/fastapi)
 │   └── Dockerfile.backend               # Dockerfile для сборки Python-образа
 ├── docker-compose.yml
-├── .env.example
 ├── README.md                            # Текущий файл
+├── .env.example
+├── .dockerignore
 └── .gitignore
 ```
 

@@ -1,11 +1,17 @@
 # rule-engine/src/core/rules.py
-from datetime import timedelta 
 from abc import ABC, abstractmethod
+from datetime import timedelta 
 from typing import Dict, Any
+import numpy as np
 import logging
+import pickle
 import time
 
+from .feature_builder import FeatureBuilder
+
 logger = logging.getLogger(__name__)
+
+INFERENCE_TIMEOUT_MS = 50.0
 
 def _get_value_from_tx(transaction: Dict[str, Any], field_path: str):
     """Безопасно извлекает вложенное значение из словаря (например, 'metadata.ml_score')."""
@@ -20,10 +26,27 @@ def _get_value_from_tx(transaction: Dict[str, Any], field_path: str):
 
 class RuleResult:
     """Хранит результат проверки одним правилом."""
-    def __init__(self, triggered: bool, reason: str = "", execution_time_ms: float = 0.0):
+    def __init__(self,
+                triggered: bool,
+                reason: str = "",
+                execution_time_ms: float = 0.0,
+                details: Dict[str, Any] = None):
         self.triggered = triggered
         self.reason = reason
         self.execution_time_ms = execution_time_ms
+        self.details = details or {}
+
+    @staticmethod
+    def alert(reason: str, time_ms: float, details: Dict[str, Any] = None):
+        return RuleResult(True, reason, time_ms, details)
+
+    @staticmethod
+    def processed(time_ms: float, details: Dict[str, Any] = None):
+        return RuleResult(False, "", time_ms, details)
+
+    @staticmethod
+    def skip(reason: str, time_ms: float, details: Dict[str, Any] = None):
+        return RuleResult(False, reason, time_ms, details) 
 
 class RuleContext:
     """
@@ -43,12 +66,19 @@ class RuleContext:
 
 class Rule(ABC):
     """Абстрактный базовый класс для всех правил."""
-    def __init__(self, id: str, name: str, type: str, params: Dict[str, Any], priority: int = 100):
+    def __init__(self,
+                 id: str,
+                 name: str,
+                 type: str,
+                 params: Dict[str, Any],
+                 priority: int = 100,
+                 status: str = 'ACTIVE'):
         self.id = id
         self.name = name
         self.type = type
         self.params = params
         self.priority = priority
+        self.status = status
 
     @abstractmethod
     def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
@@ -153,39 +183,102 @@ class PatternRule(Rule):
 
 class MLRule(Rule):
     """
-    Правило, основанное на проверке ML-скора, который находится во вложенном поле.
+    Правило, использующее предобученную модель для оценки вероятности мошенничества.
+    Модель загружается при инициализации.
     """
-    def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
-        start_time = time.perf_counter()
-        exec_time = 0.0
-        triggered = False
-        reason = ""
+    def __init__(self,
+                 id: str,
+                 name: str,
+                 type: str,
+                 params: Dict[str, Any],
+                 priority: int = 100,
+                 status: str = 'ACTIVE'):
+        super().__init__(id, name, type, params, priority, status)
+
+        self.threshold = self.params.get('threshold', 0.7)
+        self.model_path = self.params.get('model_path')
+        self.model_version = self.params.get('model_version', 'v0.0')
+
+        self.model = self._load_model()
+
+        feature_config = self.params.get('features', {})
+        self.feature_builder = FeatureBuilder(feature_config)
+
+    def _load_model(self):
+        """Загрузка артефакта модели один раз при старте."""
+        if not self.model_path:
+            logger.critical(f"MLRule {self.name}: model_path не указан. Правило не будет работать.")
+            return None
 
         try:
-            score_field = self.params.get('score_field', 'metadata.ml_score')
-            threshold = self.params.get('threshold')
+            with open(self.model_path, 'rb') as f:
+                model = pickle.load(f)
+            logger.info(f"MLRule {self.name}: Модель {self.model_version} успешно загружена.")
+            # Прогрев модели (холостой инференс)
+            # model.predict(np.zeros((1, len(self.feature_builder.feature_order))))
+            return model
+        except FileNotFoundError:
+            logger.critical(f"MLRule {self.name}: Файл модели не найден по пути: {self.model_path}")
+            return None
+        except Exception as e:
+            logger.critical(f"MLRule {self.name}: Критическая ошибка загрузки модели: {e}", exc_info=True)
+            return None
 
-            tx_score = _get_value_from_tx(transaction, score_field)
+    def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
+        """Сбор признаков -> Инференс -> Сравнение с порогом."""
 
-            if tx_score is None:
-                reason = f"Ошибка: поле '{score_field}' отсутствует в транзакции."
-                exec_time = (time.perf_counter() - start_time) * 1000
-                return RuleResult(False, reason, exec_time)
+        if self.model is None:
+            return RuleResult.skip(
+                reason="Модель не загружена или не инициализирована.", 
+                time_ms=0.0
+            )
 
-            numerical_threshold = float(threshold)
-            numerical_tx_score = float(tx_score)
+        start_time = time.perf_counter()
 
-            reason = f"ML Score: {numerical_tx_score} > {numerical_threshold}"
-            if numerical_tx_score > numerical_threshold:
-                triggered = True
+        try:
+            # 1. Сбор признаков
+            feature_vector = self.feature_builder.build_features(transaction, context.history_store)
 
-        except (TypeError, ValueError, KeyError) as e:
-            reason = f"КРИТИЧЕСКАЯ ОШИБКА: Некорректный params/данные для ML Score: {e}"
-            logger.error(f"Правило {self.name} ({self.id}) не выполнено: {reason}")
-            triggered = False
+            # 2. Инференс (предсказание)
+            score = self.model.predict_proba(feature_vector)[:, 1][0]
 
-        exec_time = (time.perf_counter() - start_time) * 1000
-        return RuleResult(triggered, reason if triggered else "", exec_time)
+            inference_time_ms = (time.perf_counter() - start_time) * 1000
+
+            # 3. Проверка таймаута
+            if inference_time_ms > INFERENCE_TIMEOUT_MS:
+                logger.warning(f"MLRule {self.name}: Инференс превысил таймаут ({inference_time_ms:.2f} мс). Пропуск.")
+                return RuleResult.skip(
+                    reason="Превышен таймаут инференса.", 
+                    time_ms=inference_time_ms
+                )
+
+            # 4. Сравнение с порогом
+            triggered = score >= self.threshold
+
+            # 5. Сбор деталей для логирования и объяснимости
+            details = {
+                "score": round(float(score), 4),
+                "threshold": self.threshold,
+                "model_version": self.model_version,
+                "inference_time_ms": round(inference_time_ms, 2),
+                # Добавляем значения фичей для объяснимости
+                # 'top_features': {k: v[0] for k, v in zip(self.feature_builder.feature_order, feature_vector)}
+            }
+
+            reason = f"ML Score: {details['score']} >= Threshold {self.threshold}"
+
+            if triggered:
+                return RuleResult.alert(reason, inference_time_ms, details)
+            else:
+                # В случае успеха (не сработало) логируем детали, но причина пуста
+                return RuleResult.processed(inference_time_ms, details)
+
+        except Exception as e:
+            logger.error(f"MLRule {self.name}: Критическая ошибка инференса/сборки фичей: {e}", exc_info=True)
+            return RuleResult.skip(
+                reason=f"Ошибка инференса: {e}", 
+                time_ms=(time.perf_counter() - start_time) * 1000
+            )
 
 class CompositeRule(Rule):
     """
