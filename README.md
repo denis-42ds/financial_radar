@@ -29,12 +29,14 @@ cd financial_radar
 
 | Команда | Назначение |
 | :-- | :-- |
-| make up | Запускает все сервисы (docker compose up -d --build) |
-| make down | Останавливает и удаляет все контейнеры, сети и тома (docker compose down -v) |
-| make build | Пересобирает образ rule-engine |
-| make logs | Показывает логи всех запущенных сервисов |
-| make restart | Быстрый перезапуск контейнера rule-engine |
-| make produce-test | Отправляет тестовую транзакцию в Kafka (см. секцию "Сидирование") |
+| `make build` | Пересобирает образы (`docker compose -f docker-compose.yml build rule-engine`) |
+| `make up` | Запускает все сервисы (`docker compose -f docker-compose.yml up -d --build`) |
+| `make restart` | Быстрый перезапуск контейнера rule-engine |
+| `make down` | Останавливает и удаляет все контейнеры, сети и тома (`docker compose down -v`) |
+| `make logs` | Показывает логи всех запущенных сервисов |
+| `make produce-test` | Отправляет тестовую транзакцию в Kafka (см. секцию "Сидирование") |
+| `make test` | Запуск всеч тестов в папке `tests/` в чистом, изолированном контейнере. (`docker compose run --rm rule-engine pytest`) |
+| `make test-engine` | Запуск тестов и измерение покрытие кода (code coverage), чтобы определить, какие части логики остались непроверенными. (`docker compose run --rm rule-engine pytest --cov=src`) |
 
 ## Зависимости и переменные окружения
 **Рекомендованные ресурсы:**
@@ -137,8 +139,10 @@ cd financial_radar
 .
 ├── Makefile
 ├── resources/
-│   └── models/                          # Модели для ml правила
-│       └── fraud_model_v1.pkl
+│   ├── models/                          # Модели для ml правила
+│   │   └── fraud_model_v1.pkl
+│   └── data/                            # Данные
+│       └── financi...aset.csv           # Набор данных
 ├── rule-engine/
 │   ├── src/                             # Исходный код Python-приложения
 │   │   ├── api/                         # REST API (Flask/FastAPI маршруты)

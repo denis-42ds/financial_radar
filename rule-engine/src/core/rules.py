@@ -109,11 +109,11 @@ class ThresholdRule(Rule):
             reason = f"Порог: {field} {operator} {value}"
 
             # Простая реализация сравнения (можно улучшить)
-            if operator == "GREATER_THAN" and tx_value > value:
+            if operator == "GREATER_THAN" and numerical_tx_value > value:
                 triggered = True
-            elif operator == "LESS_THAN" and tx_value < value:
+            elif operator == "LESS_THAN" and numerical_tx_value < value:
                 triggered = True
-            elif operator == "EQUALS" and tx_value == value:
+            elif operator == "EQUALS" and numerical_tx_value == value:
                 triggered = True
 
         except (TypeError, ValueError, KeyError) as e:
@@ -154,22 +154,23 @@ class PatternRule(Rule):
             return RuleResult(False, f"Ошибка: поле группировки '{group_by_field}' отсутствует.", exec_time)
 
         redis_key = f"pattern:{self.id}:{group_by_field}:{group_id}"
-
         redis_cli = context.history_store
-
         pipe = redis_cli.pipeline()
-
-        pipe.zadd(redis_key, {str(time.time()): time.time()})
-
         min_score = time.time() - (window_minutes * 60)
         pipe.zremrangebyscore(redis_key, 0, min_score)
-
-        pipe.expire(redis_key, int(window_minutes * 60 * 1.2)) 
-
         pipe.zcard(redis_key)
-
+        if tx_amount <= max_amount:
+            pipe.zadd(redis_key, {str(time.time()): time.time()})
+        else:
+            pipe.set('placeholder', '1', ex=1)
+#        pipe.zadd(redis_key, {str(time.time()): time.time()})
+#        min_score = time.time() - (window_minutes * 60)
+#        pipe.zremrangebyscore(redis_key, 0, min_score)
+        pipe.expire(redis_key, int(window_minutes * 60 * 1.2)) 
+#        pipe.zcard(redis_key)
         results = pipe.execute()
-        current_count = results[-1]
+#        current_count = results[-1]
+        current_count = results[1]
 
         logger.info(f"Redis Key: {redis_key}. Count: {current_count}. Required: {min_count}")
 

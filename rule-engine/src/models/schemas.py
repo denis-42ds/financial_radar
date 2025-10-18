@@ -11,7 +11,6 @@ class RuleBase(BaseModel):
     name: str = Field(..., max_length=100, description="Уникальное имя правила.")
     type: str = Field(..., description="Тип правила (THRESHOLD, PATTERN, COMPOSITE).")
     priority: int = Field(100, ge=1, description="Приоритет (меньше = выше).")
-
     params: Dict[str, Any] = Field(..., description="JSON-конфигурация для движка.")
 
 class RuleCreate(RuleBase):

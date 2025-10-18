@@ -16,7 +16,7 @@ pip-delete-this-file.txt
 !docker-compose.override.yml
 
 # Данные и кэш
-/data/
+data/
 /cache/
 
 # База данных
