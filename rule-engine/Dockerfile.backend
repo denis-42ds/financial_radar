@@ -16,8 +16,8 @@ COPY rule-engine/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY resources /app/resources
-
 COPY rule-engine/src ./src
+COPY rule-engine/tests ./tests
 
 CMD ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8080"]
 

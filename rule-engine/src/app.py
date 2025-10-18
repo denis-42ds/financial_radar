@@ -11,13 +11,15 @@ from .api import rules_routes, alerts_routes
 from .core.repository import RuleRepository
 from .core.engine import RuleEngine
 from .consumers.transaction_consumer import TransactionConsumer
+from .producers.alert_producer import AlertProducer
 
 logger = setup_logging()
 
-rule_repository: Optional[RuleRepository] = None 
-rule_engine: Optional[RuleEngine] = None         
+rule_repository: Optional[RuleRepository] = None
+rule_engine: Optional[RuleEngine] = None
 redis_cli: Optional[Any] = None
-consumer_thread: Optional[TransactionConsumer] = None 
+consumer_thread: Optional[TransactionConsumer] = None
+alert_producer: Optional[AlertProducer] = None
 
 app = FastAPI(
     title="Financial Radar Rule Engine MVP",
@@ -30,7 +32,7 @@ app.include_router(alerts_routes.router, prefix="/api", tags=["Alerts"])
 
 @app.on_event("startup")
 def startup_event():
-    global rule_repository, rule_engine, redis_cli, consumer_thread
+    global rule_repository, rule_engine, redis_cli, consumer_thread, alert_producer
 
     logger.info("--- Rule Engine: Старт инициализации системы ---")
 
@@ -47,21 +49,28 @@ def startup_event():
     # 4. Инициализация Rule Engine
     rule_engine = RuleEngine(repository=rule_repository, redis_cli=redis_cli)
 
-    # 5. Запуск Kafka Consumer (передаем Engine)
+    # 5. Инициализация Alert Producer
+    alert_producer = AlertProducer()
+
+    # 6. Запуск Kafka Consumer (передаем Engine)
     if consumer_thread is None or not consumer_thread.is_alive():
-        consumer_thread = TransactionConsumer(rule_engine=rule_engine) 
+        consumer_thread = TransactionConsumer(rule_engine=rule_engine, alert_producer=alert_producer)
         consumer_thread.start()
-        logger.info("Kafka Consumer запущен в фоновом потоке, интегрирован с Rule Engine.")
+        logger.info("Kafka Consumer запущен в фоновом потоке, интегрирован с Rule Engine и Alert Producer..")
 
     logger.info("--- Инициализация завершена. Система готова. ---")
 
 @app.on_event("shutdown")
 def shutdown_event():
-    global consumer_thread
+    global consumer_thread, alert_producer
     if consumer_thread:
         consumer_thread.stop()
         consumer_thread.join(timeout=3)
         logger.warning("Kafka Consumer остановлен.")
+
+    if alert_producer:
+        alert_producer.close()
+        logger.warning("Kafka Alert Producer закрыт.")
 
 def check_db_health():
     """Проверяет подключение к PostgreSQL, делая простой запрос."""
@@ -81,13 +90,19 @@ def check_kafka_health():
         return "connected"
     return "down"
 
+def check_kafka_producer_health():
+    global alert_producer
+    if alert_producer and alert_producer.producer:
+        return "connected"
+    return "down"
+
 @app.get("/api/health")
 def health_check():
     """
     Проверяет состояние всех ключевых компонентов: Redis, PostgreSQL, Kafka.
     """
     global redis_cli
-    
+
     # 1. Проверка Redis
     redis_status = "down"
     try:
@@ -98,18 +113,20 @@ def health_check():
 
     # 2. Проверка PostgreSQL
     db_status = check_db_health()
-    
+
     # 3. Проверка Kafka
     kafka_status = check_kafka_health()
-    
-    # 4. Общий статус
+
+    # 4. Проверка Kafka Producer
+    producer_status = check_kafka_producer_health()
+
+    # 5. Общий статус
     overall_status = "ok"
-    if redis_status == "down" or db_status == "down" or kafka_status == "down":
+    if redis_status == "down" or db_status == "down" or kafka_status == "down" or producer_status == "down":
         overall_status = "degraded"
         
     if db_status == "down":
         overall_status = "critical"
-
 
     return {
         "status": overall_status, 
@@ -117,6 +134,8 @@ def health_check():
         "services": {
             "redis": redis_status, 
             "postgresql": db_status, 
-            "kafka_consumer": kafka_status
+            "kafka_consumer": kafka_status,
+            "kafka_producer": producer_status
         }
     }
+

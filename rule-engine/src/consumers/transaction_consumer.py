@@ -9,7 +9,8 @@ from typing import Optional, Any
 from kafka import KafkaConsumer, errors
 from pydantic import ValidationError
 
-from ..models.schemas import TransactionData
+from ..models.schemas import TransactionData, AlertLogResponse
+from ..producers.alert_producer import AlertProducer
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +23,13 @@ class TransactionConsumer(Thread):
     """
     Потребитель Kafka, который читает транзакции и передает их в RuleEngine.
     """
-    def __init__(self, rule_engine: Any): 
+    def __init__(self, rule_engine: Any, alert_producer: AlertProducer): 
         super().__init__()
 
         self.daemon = True
         self.running = True
         self.rule_engine = rule_engine
+        self.alert_producer = alert_producer
         self.consumer: Optional[KafkaConsumer] = None
 
         try:
@@ -80,13 +82,22 @@ class TransactionConsumer(Thread):
             logger.warning("Consumer закрывается.")
 
     def _process_message(self, message_value: str):
-        """Десериализация, валидация и передача сообщения в RuleEngine."""
+        """Десериализация, валидация, оценка правил и отправка оповещений."""
         try:
             transaction_dict = json.loads(message_value)
-
             validated_data = TransactionData.model_validate(transaction_dict)
-
-            self.rule_engine.process_transaction(validated_data.model_dump()) 
+            transaction_data = validated_data.model_dump()
+            alert_logs = self.rule_engine.process_transaction(transaction_data)
+            if alert_logs:
+                logger.warning(f"Обнаружено {len(alert_logs)} алертов для TX ID: {transaction_data['correlation_id']}")
+                for alert in alert_logs:
+                    validated_alert = AlertLogResponse.model_validate(alert)  # возможно, нужно удалить
+                    self.alert_producer.send_alert(
+                        alert_json_string=validated_alert.model_dump_json(),  # здесь убрать validated_
+                        key=transaction_data['correlation_id']
+                    )
+            else:
+                logger.info(f"Транзакция ID {transaction_data['correlation_id']} обработана, алертов нет.")
 
         except json.JSONDecodeError:
             logger.error(f"Ошибка десериализации JSON для сообщения: {message_value[:100]}...")
@@ -99,3 +110,4 @@ class TransactionConsumer(Thread):
         """Останавливает цикл опроса."""
         self.running = False
         logger.info("Получен сигнал на остановку Kafka Consumer.")
+
