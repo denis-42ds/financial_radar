@@ -1,13 +1,12 @@
 # rule-engine/src/api/alerts_routes.py
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
 from typing import List, Optional
-
+from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from ..models.schemas import AlertLogResponse
-from ..models.db_models import AlertLog
 from ..services.db_service import get_db
+from ..models.db_models import AlertLog
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/alerts")

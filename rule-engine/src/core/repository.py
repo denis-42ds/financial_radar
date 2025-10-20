@@ -1,13 +1,12 @@
 # rule-engine/src/core/repository.py
 
+import time
 import logging
 import threading
-import time
-from typing import List, Dict, Type
-
 from sqlalchemy.sql import select
-from ..services.db_service import session_scope
+from typing import List, Dict, Type
 from ..models.db_models import FlexibleRule
+from ..services.db_service import session_scope
 from .rules import Rule, ThresholdRule, PatternRule, MLRule, CompositeRule
 
 logger = logging.getLogger(__name__)

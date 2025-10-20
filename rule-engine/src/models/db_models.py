@@ -1,11 +1,11 @@
 # rule-engine/src/models/db_models.py
 
 import uuid
-from sqlalchemy import Column, Integer, String, Float, DateTime, JSON, Boolean, text
-from sqlalchemy.orm import declarative_base, Mapped, mapped_column
-from sqlalchemy.dialects.postgresql import JSONB
-from datetime import datetime
 from typing import Dict, Any
+from datetime import datetime
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Integer, String, DateTime, Boolean, text
+from sqlalchemy.orm import declarative_base, Mapped, mapped_column
 
 Base = declarative_base()
 
@@ -32,6 +32,7 @@ class FlexibleRule(Base):
             "priority": self.priority,
             "params": self.params,
             "status": self.status,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None
         }
 
@@ -60,9 +61,16 @@ class AlertLog(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default='PENDING')
     timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
 
-    def to_dict(self):
-        """Преобразует объект SQLAlchemy в словарь для Pydantic."""
-        return {
-            column.key: getattr(self, column.key)
-            for column in self.__table__.columns
-            }
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        Преобразует объект SQLAlchemy в словарь для Pydantic/Kafka.
+        Гарантирует, что все datetime поля сериализованы в ISO 8601 строку.
+        """
+        data = {}
+        for column in self.__table__.columns:
+            value = getattr(self, column.key)
+            if isinstance(value, datetime):
+                data[column.key] = value.isoformat()
+            else:
+                data[column.key] = value
+        return data

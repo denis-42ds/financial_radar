@@ -3,6 +3,8 @@ services:
     image: postgres:16-alpine
     container_name: radar-postgres
     restart: always
+    env_file:
+      - .env
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -11,11 +13,19 @@ services:
       - "${DB_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   redis:
     image: redis:7-alpine
     container_name: radar-redis
     restart: always
+    env_file:
+      - .env
     ports:
       - "${REDIS_PORT}:6379"
 
@@ -57,9 +67,11 @@ services:
       dockerfile: rule-engine/Dockerfile.backend
     container_name: radar-rule-engine
     restart: on-failure
+    env_file:
+      - .env
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       kafka:
         condition: service_healthy
       redis:
@@ -67,16 +79,81 @@ services:
     ports:
       - "${APP_PORT}:8080"
     environment:
-      DB_HOST: postgres
+      DB_HOST: ${DB_HOST}
       DB_PORT: 5432
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092 
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+      REDIS_HOST: ${REDIS_HOST}
+      REDIS_PORT: ${REDIS_PORT}
+      ML_MODEL_PATH: ${ML_MODEL_PATH}
     volumes:
-      - ./rule-engine/src:/app/src 
+      - ./rule-engine:/app/rule-engine
+
+  ml-trainer:
+    build:
+      context: .
+      dockerfile: rule-engine/Dockerfile.backend
+    container_name: ml_trainer_job
+    depends_on:
+      - postgres
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: 5432 
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      ML_MODEL_PATH: ${ML_MODEL_PATH} 
+    command: python rule-engine/src/ml_trainer.py
+    volumes:
+      - ./rule-engine:/app/rule-engine
+
+  notification-worker:
+    build:
+      context: .
+      dockerfile: rule-engine/Dockerfile.backend
+    container_name: notification_service_worker
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+    volumes:
+      - ./rule-engine:/app/rule-engine
+    command: python rule-engine/src/consumers/notification_service.py
+
+  admin-panel:
+    image: nginx:alpine
+    container_name: admin_frontend
+    volumes:
+      - ./admin-panel:/usr/share/nginx/html:ro
+    ports:
+      - "3000:80"
+    depends_on:
+      - rule-engine
+    restart: always
+
+  prometheus:
+    image: prom/prometheus:v2.47.1
+    container_name: prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command: --config.file=/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    depends_on:
+      - rule-engine
+
+  grafana:
+    image: grafana/grafana:10.1.5
+    container_name: grafana
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: always
 
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -93,3 +170,5 @@ services:
 
 volumes:
   postgres_data:
+  grafana_data:
+

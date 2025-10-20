@@ -1,17 +1,16 @@
 # rule-engine/src/app.py
 
 import logging
-from typing import Optional, Any
 from fastapi import FastAPI
-
-from .services.db_service import init_db, seed_initial_rules, get_db, session_scope
-from .services.redis_client import init_redis
-from .logging_config import setup_logging
-from .api import rules_routes, alerts_routes
-from .core.repository import RuleRepository
+from typing import Optional, Any
 from .core.engine import RuleEngine
-from .consumers.transaction_consumer import TransactionConsumer
+from .logging_config import setup_logging
+from .core.repository import RuleRepository
+from .api import rules_routes, alerts_routes
+from .services.redis_client import init_redis
 from .producers.alert_producer import AlertProducer
+from .consumers.transaction_consumer import TransactionConsumer
+from .services.db_service import init_db, seed_initial_rules, get_db, session_scope
 
 logger = setup_logging()
 

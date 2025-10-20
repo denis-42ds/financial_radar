@@ -1,7 +1,7 @@
 # rule-engine/src/logging_config.py
 
-import logging
 import sys
+import logging
 
 LOG_FORMAT = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 

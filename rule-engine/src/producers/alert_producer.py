@@ -1,34 +1,42 @@
 # rule-engine/src/producers/alert_producer.py
 
-import os
-import logging
 import json
+import logging
 from kafka import KafkaProducer, errors
+from ..config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_ALERTS_TOPIC
 
 logger = logging.getLogger(__name__)
-
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
-KAFKA_ALERT_TOPIC = "fraud_alerts"
 
 class AlertProducer:
     """
     Класс-производитель Kafka для отправки оповещений о мошенничестве (AlertLog)
-    в отдельный топик для дальнейшей обработки (например, UI, дашборды).
+    в отдельный топик (fraud_alerts) для дальнейшей обработки (например, UI, дашборды).
     """
     def __init__(self):
         try:
+            bootstrap_servers = KAFKA_BOOTSTRAP_SERVERS.split(',') if isinstance(KAFKA_BOOTSTRAP_SERVERS, str) else KAFKA_BOOTSTRAP_SERVERS
+
+#            self.producer = KafkaProducer(
+#                bootstrap_servers=bootstrap_servers,
+#                value_serializer=lambda v: json.dumps(v).encode('utf-8'),
+#                key_serializer=str.encode,
+#                api_version=(0, 10, 1)
+#            )
             self.producer = KafkaProducer(
-                bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS.split(','),
-                value_serializer=lambda v: json.dumps(v).encode('utf-8'),
+                bootstrap_servers=bootstrap_servers,
+                value_serializer=lambda v: v.encode('utf-8'), 
                 key_serializer=str.encode,
+                acks='1',
+                retries=3,
                 api_version=(0, 10, 1)
             )
-            logger.info(f"AlertProducer инициализирован для топика '{KAFKA_ALERT_TOPIC}'.")
+            logger.info(f"AlertProducer инициализирован для топика '{KAFKA_ALERTS_TOPIC}'.")
         except Exception as e:
             logger.critical(f"Критическая ошибка при инициализации AlertProducer: {e}", exc_info=True)
-            self.producer = None
+            self_producer = None
+            self.is_initialized = False
 
-    def send_alert(self, alert_json_string: str, key: str = "default_key") -> bool:
+    def send_alert(self, alert_json_string: str, key: str) -> bool:
         """
         Отправляет готовое JSON-сообщение об оповещении в топик 'fraud_alerts'.
 
@@ -41,14 +49,18 @@ class AlertProducer:
             return False
 
         try:
-            alert_data = json.loads(alert_json_string)
-
+#            alert_data = json.loads(alert_json_string)
+#            future = self.producer.send(
+#               topic=KAFKA_ALERTS_TOPIC,
+#                value=alert_data,
+#                key=key
+#            )
             future = self.producer.send(
-                topic=KAFKA_ALERT_TOPIC,
-                value=alert_data,
+                topic=KAFKA_ALERTS_TOPIC,
+                value=alert_json_string,
                 key=key
             )
-            future.get(timeout=1)
+#            future.get(timeout=1)
 
             logger.info(f"Алерт ID {alert_data.get('id', 'N/A')} успешно отправлен.")
             return True
@@ -63,6 +75,6 @@ class AlertProducer:
     def close(self):
         """Очистка ресурсов."""
         if self.producer:
-            self.producer.flush()
+            self.producer.flush(timeout=5)
             self.producer.close()
             logger.info("AlertProducer закрыт.")

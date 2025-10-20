@@ -2,13 +2,14 @@
 
 ---
 ## О проекте
-**Financial Radar** — это модульная платформа обнаружения мошенничества и подозрительных финансовых операций в режиме реального времени. Система использует потоковую обработку данных для проверки входящих транзакций по набору настраиваемых правил.
+**Financial Radar** — это модульная платформа обнаружения мошенничества и подозрительных финансовых операций в режиме реального времени. Система использует потоковую обработку данных Kafka для проверки входящих транзакций по набору настраиваемых правил.
 
 Основная цель MVP — предоставить единый сервис с модульной архитектурой, в котором легко:
-1.  **Настраивать пороговые правила (Threshold Rules).**
-2.  **Обрабатывать поток транзакций** в реальном времени.
-3.  **Вести журнал подозрительных операций** с обязательным `correlation ID`.
-4.  **Получать уведомления** о срабатывании правил.
+1.  **Конфигурировать гибкие правила** (`THRESHOLD`, `PATTERN`, `ML`, `COMPOSITE`) через REST API.
+2.  **Обрабатывать поток транзакций** в реальном времени, используя кэширование активных правил в **Redis** для высокой производительности.
+3.  **Использовать ML-модели** для оценки риска.
+4.  **Вести журнал подозрительных операций** (`AlertLog`) с обязательным `correlation ID` в **PostgreSQL**.
+5.  **Отправлять оповещения** о срабатывании правил в отдельный топик Kafka (`fraud_alerts`) для дальнейшей обработки.
 
 ---
 ## Быстрый старт
@@ -20,10 +21,14 @@ git clone https://github.com/denis-42ds/financial_radar.git
 cd financial_radar
 ```
 
-## Запуск всех сервисов (Kafka, Postgres, Redis, Rule Engine)
+## Запуск всех сервисов (Kafka, Postgres, Redis, Prometheus, Grafana, Rule Engine)
 `docker compose up -d --build`, либо `make up`
 
 **Kafka UI** (для мониторинга топиков) будет доступен по адресу: [http://localhost:9021](http://localhost:9021)
+
+**Grafana** будет доступен по адресу: [http://localhost:3001](http://localhost:3001)
+
+**Prometheus UI** будет доступен по адресу: [http://localhost:9090](http://localhost:9090)
 
 **FastAPI Swagger UI** будет доступен по адресу: [http://localhost:8080/docs](http://localhost:8080/docs)
 
@@ -41,16 +46,16 @@ cd financial_radar
 ## Зависимости и переменные окружения
 **Рекомендованные ресурсы:**
 - 2 CPU cores (минимум)
-- 4 GB RAM (для стабильной работы всех сервисов: Kafka, Postgres, Rule Engine)
-- 5 GB Disk Space
+- 4 GB RAM (для стабильной работы всех сервисов: Kafka, Postgres, Prometheus, Grafana, Rule Engine)
+- 7 GB Disk Space
 
 **Используемые сервисы:**
-- Kafka (Broker)
-- PostgreSQL 16 (для хранения правил и журнала)
-- Redis 7 (для кэширования активных правил)
+- Kafka (Broker, **Топики**: `raw_transactions`, `fraud_alerts`)
+- PostgreSQL 16 (для хранения правил, журнала оповещений и результатов транзакций)
+- Redis 7 (для кэширования активных правил и агрегации контекстных данных)
 
 **Переменные окружения (требуются в `.env`):**
-<br>Переменные для подключения к сервисам определены в `docker-compose.yml` и должны быть синхронизированы в `.env` файле для сервиса `rule-engine`.
+<br>Переменные окружения (требуются в `.env`): Переменные для подключения к сервисам определены в `docker-compose.yml` и должны быть синхронизированы в `.env` файле для сервиса `rule-engine`.
 
 | Переменная | Назначение | Значение по умолчанию |
 | :-- | :-- | :-- |
@@ -59,14 +64,14 @@ cd financial_radar
 | DB_USER, DB_PASSWORD | Учетные данные PostgreSQL | user, password |
 | REDIS_HOST, REDIS_PORT | Параметры подключения к Redis | redis, 6379 |
 
-## Сидирование
+## Сидирование и Топики Kafka
 Проект использует следующие топики Kafka:
 
-- `raw_transactions` (входящие данные)
-- `alerts` (исходящие уведомления о срабатывании правил)
+- `raw_transactions` (входящий топик для транзакций)
+- `fraud_alerts` (исходящий топик для оповещений, которые затем могут быть обработаны downstream-сервисами, например, UI или системой блокировки)
 
 **1. Сидирование Правил**
-Таблица `rules` (PostgreSQL) заполняется начальными пороговыми правилами (например, "Сумма транзакции > 1000") через скрипт сидирования при первом запуске контейнера `rule-engine`.
+<br/>Таблица `rules` (PostgreSQL) заполняется начальными правилами (`THRESHOLD`, `PATTERN`, `ML`, `COMPOSITE`) через скрипт сидирования (`db_service.py`) при первом запуске контейнера `rule-engine`.
 
 **2. Отправка Тестовой Транзакции**
 Используйте команду `make produce-test` для отправки тестовой транзакции в топик `raw_transactions`:
@@ -74,12 +79,12 @@ cd financial_radar
 **Пример транзакции:**
 ```JSON
 {
-  "correlation_id": "tx-123456789-test-high",
-  "sender_id": 101,
-  "recipient_id": 202,
-  "amount": 1200.50,  // Высокая сумма для срабатывания правила
-  "currency": "USD",
-  "timestamp": 1730000000
+  "correlation_id": "tx-123456789-test-high",
+  "sender_id": 101,
+  "recipient_id": 202,
+  "amount": 9000.00,  // Достаточно высокая сумма для срабатывания THRESHOLD и ML правил
+  "currency": "USD",
+  "timestamp": 1730000000
 }
 ```
 
@@ -88,97 +93,113 @@ cd financial_radar
 | Маршрут | Описание |
 |:---|:---|
 | `/api/rules` (GET) | Получить список всех активных правил. |
-| `/api/rules` (POST) | Добавить новое пороговое правило. |
+| `/api/rules` (POST) | Добавить новое правило (поддержка THRESHOLD, ML, PATTERN, COMPOSITE). |
 | `/api/rules/{id}` (PUT/DELETE) | Изменить/удалить правило. |
-| `/api/alerts` (GET) | Получить журнал всех сработавших оповещений (Alert Log). |
+| `/api/alerts` (GET) | Получить журнал всех сработавших оповещений (AlertLog). |
 | `/api/alerts/{correlationId}` (GET) | Поиск конкретной подозрительной операции по `correlation ID`. |
-| `/actuator/health` | Проверка доступности сервиса и его зависимостей (Kafka, DB). |
+| `/actuator/health` | Проверка доступности всех зависимостей: Redis, PostgreSQL, Kafka Consumer/Producer. |
 
 **Примеры API**
 
-- **Эндпоинт 1:** `POST /api/rules` (Создание порогового правила)
-<br/>Создает правило: "Если поле 'amount' больше 1000".
-  - Пример запроса:
+- **Эндпоинт 1:** `POST /api/rules` (Создание ML-правила)
+<br/>Создает ML-правило: "Если скор ML-модели превышает 0.95".   
+  - Пример запроса (тип: ML):
 ```JSON
 {
-  "name": "High_Value_Threshold_USD",
-  "type": "THRESHOLD",
-  "field": "amount",
-  "operator": "GREATER_THAN",
-  "value": 1000.00,
-  "status": "ACTIVE"
+  "name": "ML_Risk_Score_High",
+  "type": "ML",
+  "priority": 10,
+  "status": "ACTIVE",
+  "params": {
+    "model_version": "v1.0",
+    "threshold": 0.95,
+    "model_path": "/app/resources/models/fraud_model_v1.pkl",
+    "features": {
+      "amount_log": true,
+      "hour_of_day": true
+    }
+  }
 }
 ```
-  - Пример ответа: `{"rule_id": 1}`
 
 - **Эндпоинт 2:** `GET /api/alerts/{correlationId}` (Поиск по журналу)
   - Пример запроса: `http://localhost:8080/api/alerts/tx-123456789-test-high`
   - Пример ответа:
 ```JSON
 {
-  "log_id": 42,
-  "correlation_id": "tx-123456789-test-high",
-  "transaction_details": {...}, // Полный JSON транзакции
-  "rule_id_triggered": 1,
-  "timestamp": "2025-10-02T10:00:00Z",
-  "status": "PENDING"
+  "id": "uuid-v4-id",
+  "log_id": 42,
+  "correlation_id": "tx-123456789-test-high",
+  "rule_name": "High_Amount_Threshold",
+  "transaction_details": {...}, // Полный JSON транзакции
+  "rule_id_triggered": "uuid-rule-id",
+  "created_at": "2025-10-02T10:00:00.000000Z",
+  "status": "PENDING"
 }
 ```
 
 ## Технологический стек
 - Backend/Rule Engine: `Python`, `FastAPI`
-- Messaging: `Apache Kafka`
-- Database: `PostgreSQL`
+- Messaging: `Apache Kafka` (`kafka-python`)
+- Database: `PostgreSQL` (`SQLAlchemy 2.0`)
 - Caching/State: `Redis`
-- Build Tool: `Maven`
-- Containerization: `Docker/Docker Compose`
+- Build Tool: `Docker`/`Docker Compose`
+- Data Science: `NumPy` (для ML-правил)
 
 ## Структура проекта (Rule Engine Service)
 
 ```text
 .
-├── Makefile
-├── resources/
-│   ├── models/                          # Модели для ml правила
-│   │   └── fraud_model_v1.pkl
-│   └── data/                            # Данные
-│       └── financi...aset.csv           # Набор данных
-├── rule-engine/
-│   ├── src/                             # Исходный код Python-приложения
-│   │   ├── api/                         # REST API (Flask/FastAPI маршруты)
-│   │   │   ├── rules_routes.py          # CRUD операции для правил
-│   │   │   ├── alerts_routes.py         # Маршруты для получения журнала оповещений
-│   │   │   └── __init__.py              # 
-│   │   ├── core/                        # Ядро бизнес-логики
-│   │   │   ├── engine.py                # 
-│   │   │   ├── feature_builder.py       # 
-│   │   │   ├── repository.py            # 
-│   │   │   ├── rules.py                 # 
-│   │   │   └── __init__.py              # 
-│   │   ├── consumers/                   # Потребители Kafka
-│   │   │   ├── transaction_consumer.py  # Чтение из 'raw_transactions'
-│   │   │   └── __init__.py              # 
-│   │   ├── models/                      # Модели данных (SQLAlchemy)
-│   │   │   ├── __init__.py
-│   │   │   ├── db_models.py             # Классы Rule и AlertLog
-│   │   │   └── schemas.py               # 
-│   │   ├── schemas/                     # 
-│   │   │   └── rule_schemas.py          # 
-│   │   ├── services/                    # Вспомогательные сервисы
-│   │   │   ├── db_service.py            # Общение с PostgreSQL (CRUD)
-│   │   │   ├── cache_service.py         # Общение с Redis
-│   │   │   ├── redis_client.py          # 
-│   │   │   └── __init__.py              # 
-│   │   ├── __init__.py                  # Инициализация приложения (app factory)
-│   │   ├── app.py                       # Главный файл запуска (для Gunicorn/Uvicorn)
-│   │   └── logging_config.py            # 
-│   ├── requirements.txt                 # Зависимости Python (kafka-python, sqlalchemy, flask/fastapi)
-│   └── Dockerfile.backend               # Dockerfile для сборки Python-образа
-├── docker-compose.yml
-├── README.md                            # Текущий файл
-├── .env.example
-├── .dockerignore
-└── .gitignore
+├── Makefile                                # Автоматизация команд (build, up, test, produce-test)
+├── resources/                              # Ресурсы для приложения (ML-модели, датасеты)
+│   ├── ml_trainer.py                       # Скрипт для создания и сохранения ML-модели
+│   ├── models/                             # Сохраненные модели машинного обучения
+│   │   └── fraud_model_v1.pkl              # Пример предобученной ML-модели для оценки риска
+│   └── data/                               # Исходные данные
+│       └── financi...aset.csv              # Набор данных
+├── rule-engine/                            # Основной сервис (Rule Engine)
+│   ├── src/                                # Исходный код Python-приложения
+│   │   ├── api/                            # Маршруты REST API (FastAPI)
+│   │   │   ├── rules_routes.py             # Эндпоинты CRUD для управления правилами
+│   │   │   ├── alerts_routes.py            # Эндпоинты для получения журнала оповещений (AlertLog)
+│   │   │   ├── ingest_routes.py            # Эндпоинт для приема JSON-тела транзакции от внешних систем и отправки его в топик Kafka
+│   │   │   ├── config.py                   # Константы проекта
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── core/                           # Ядро бизнес-логики Rule Engine
+│   │   │   ├── engine.py                   # Основной Rule Engine: оркестрирует выполнение правил
+│   │   │   ├── feature_builder.py          # Логика создания признаков для ML-моделей
+│   │   │   ├── repository.py               # Rule Repository: загрузка и кэширование правил (Hot Reload)
+│   │   │   ├── rules.py                    # Определение базовых и конкретных классов правил (Threshold, ML, Composite)
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── consumers/                      # Потребители Kafka
+│   │   │   ├── transaction_consumer.py     # Поток, читающий транзакции из 'raw_transactions' и передающий их в Engine
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── models/                         # Модели данных (SQLAlchemy, Pydantic для внутренних структур)
+│   │   │   ├── __init__.py                 # Инициализация пакета
+│   │   │   ├── db_models.py                # Классы ORM для PostgreSQL: FlexibleRule, AlertLog, TransactionResult
+│   │   │   └── schemas.py                  # Pydantic-схемы для валидации (например, входящих транзакций)
+│   │   ├── producers/                      # Производители Kafka
+│   │   │   ├── alert_producer.py           # Отправляет оповещения (Alerts) в топик 'fraud_alerts'
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── schemas/                        # Pydantic-схемы для API (Rule CRUD, Alert view)
+│   │   │   ├── rule_schemas.py             # Схемы для создания и обновления правил
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── services/                       # Вспомогательные сервисы (подключение и управление ресурсами)
+│   │   │   ├── db_service.py               # Настройка соединения, инициализация (init_db, seed_initial_rules) и session_scope() для PostgreSQL
+│   │   │   ├── cache_service.py            # Управление кэшем активных правил в Redis
+│   │   │   ├── redis_client.py             # Инициализация глобального клиента Redis
+│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   ├── __init__.py                     # Инициализация пакета (src)
+│   │   ├── app.py                          # Главный файл FastAPI: инициализация (startup_event) и Health Check
+│   │   └── logging_config.py               # Настройка логирования для всего приложения
+│   ├── requirements.txt                    # Зависимости Python (Kafka, SQLAlchemy, FastAPI, Redis, NumPy)
+│   ├── tests                               # Тесты (например, test_rule_evaluation.py)
+│   └── Dockerfile.backend                  # Инструкции для сборки Docker-образа Rule Engine
+├── docker-compose.yml                      # Конфигурация всех сервисов (Kafka, Postgres, Redis, Rule Engine)
+├── README.md                               # Документация проекта (данный файл)
+├── .env.example                            # Пример файла с переменными окружения
+├── .dockerignore                           # Файлы, исключаемые из контекста сборки Docker
+└── .gitignore                              # Файлы, исключаемые из Git-репозитория
 ```
 
 ## База данных

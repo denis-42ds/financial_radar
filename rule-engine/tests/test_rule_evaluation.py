@@ -3,19 +3,18 @@
 import pytest
 import logging
 import numpy as np
-from typing import Dict, Any, Type
 from unittest.mock import MagicMock
-
-from src.core.rules import RuleContext, MLRule, ThresholdRule, RuleResult
-from src.core.repository import RuleRepository
+from typing import Dict, Any, Type, List
 from src.core.engine import RuleEngine
-from src.models.db_models import AlertLog
+from src.core.repository import RuleRepository
+from src.core.rules import RuleContext, MLRule, ThresholdRule, RuleResult
 
 class MLModelStub:
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         if X.ndim != 2 or X.shape[0] != 1:
              raise ValueError("Ожидается 2D массив формы (1, n_features)")
         main_feature_value = X[0, 0] 
+
         raw_score = 1 / (1 + np.exp(-(main_feature_value - 8) / 0.5))
         proba_class_1 = np.clip(raw_score, 0.01, 0.99)
         proba_class_0 = 1 - proba_class_1
@@ -53,7 +52,6 @@ def low_amount_tx() -> Dict[str, Any]:
     }
 
 # --- ТЕСТЫ ДЛЯ ML-ПРАВИЛА ---
-
 def test_ml_rule_high_score_triggers(high_amount_tx, context_stub):
     """Проверяет, что ML-правило срабатывает на высокой сумме."""
     ml_rule = MLRule(
@@ -108,7 +106,8 @@ def test_threshold_rule_passes(low_amount_tx, context_stub):
 # --- ТЕСТ ДЛЯ RuleEngine (Интеграция с AlertLog) ---
 
 def test_rule_engine_produces_alert_log(high_amount_tx, context_stub):
-    """Проверяет, что RuleEngine возвращает список объектов AlertLog."""
+    """Проверяет, что RuleEngine возвращает список словарей, представляющих AlertLog."""
+
     # 1. Заглушка RuleRepository для возврата тестовых правил
     mock_repo = MagicMock(spec=RuleRepository)
     th_rule = ThresholdRule(
@@ -121,11 +120,14 @@ def test_rule_engine_produces_alert_log(high_amount_tx, context_stub):
     engine = RuleEngine(repository=mock_repo, redis_cli=MagicMock())
 
     # 3. Запуск process_transaction
-    alert_logs = engine.process_transaction(high_amount_tx)
+    alert_logs: List[Dict[str, Any]] = engine.process_transaction(high_amount_tx)
 
     # 4. Проверки
     assert isinstance(alert_logs, list)
     assert len(alert_logs) == 1
-    assert isinstance(alert_logs[0], AlertLog)
-    assert alert_logs[0].rule_id_triggered == "th-high-1"
-    assert alert_logs[0].correlation_id == "tx-test-high"
+    alert_dict = alert_logs[0]
+    assert isinstance(alert_dict, dict) 
+    assert "rule_id_triggered" in alert_dict
+    assert "correlation_id" in alert_dict
+    assert alert_dict["rule_id_triggered"] == "th-high-1"
+    assert alert_dict["correlation_id"] == "tx-test-high"
