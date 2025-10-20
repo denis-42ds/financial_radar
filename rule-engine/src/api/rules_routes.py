@@ -1,15 +1,14 @@
 # rule-engine/src/api/rules_routes.py
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from sqlalchemy import select
 from typing import List
-
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, status
 from ..models.schemas import RuleCreate, RuleUpdate, RuleResponse
+from ..services.cache_service import rule_cache_service
 from ..models.db_models import FlexibleRule
 from ..services.db_service import get_db
-from ..services.cache_service import rule_cache_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/rules")

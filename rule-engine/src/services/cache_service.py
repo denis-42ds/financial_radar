@@ -1,15 +1,14 @@
 # rule-engine/src/services/cache_service.py
 
 import os
-import logging
 import json
-from typing import List, Dict, Any
-
 import redis
-from sqlalchemy.orm import Session
+import logging
 from sqlalchemy import select
-from ..models.db_models import FlexibleRule
+from typing import List, Dict, Any
+from sqlalchemy.orm import Session
 from .db_service import session_scope
+from ..models.db_models import FlexibleRule
 
 logger = logging.getLogger(__name__)
 

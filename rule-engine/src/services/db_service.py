@@ -2,37 +2,67 @@
 
 import os
 import logging
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from contextlib import contextmanager
+import time
 from datetime import datetime
-
-from ..models.db_models import Base, FlexibleRule, AlertLog, TransactionResult
+from sqlalchemy import create_engine
+from contextlib import contextmanager
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker, Session
+from typing import Dict, Any, List, Optional, Union
+from ..models.db_models import Base, FlexibleRule, AlertLog, TransactionResult 
+from ..config import DATABASE_URL
 
 logger = logging.getLogger(__name__)
 
-DB_HOST = os.getenv("DB_HOST", "postgres")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "fraud_db")
-DB_USER = os.getenv("DB_USER", "user")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "password")
-
-DATABASE_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-
+# Инициализация SQLAlchemy
 engine = create_engine(DATABASE_URL, echo=False)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def _to_datetime(timestamp: Optional[Union[float, int, str]]) -> Optional[datetime]:
+    """
+    Преобразует метку времени в объект datetime. 
+    Поддерживает: UNIX timestamp (float/int) и строку формата 'YYYY-MM-DD HH:MM:SS'.
+    """
+    if timestamp is None:
+        return None
+
+    STRING_FORMAT = "%Y-%m-%d %H:%M:%S"
+    
+    if isinstance(timestamp, str):
+        try:
+            return datetime.strptime(timestamp, STRING_FORMAT)
+        except ValueError:
+            logger.warning(f"Не удалось распарсить строку времени '{timestamp}' по формату '{STRING_FORMAT}'.")
+            return None
+    
+    elif isinstance(timestamp, (int, float)):
+        try:
+            return datetime.fromtimestamp(timestamp)
+        except ValueError:
+            logger.warning(f"Некорректный UNIX timestamp: {timestamp}")
+            return None
+
+    else:
+        logger.warning(f"Неподдерживаемый тип метки времени: {type(timestamp)} с значением {timestamp}")
+        return None
 
 def init_db():
     """Создает таблицы в базе данных на основе моделей Base."""
     logger.info("Инициализация базы данных: попытка создания таблиц.")
-    try:
-        with engine.connect():
-            pass
-        Base.metadata.create_all(bind=engine)
-        logger.info("Таблицы базы данных успешно созданы или уже существовали.")
-    except Exception as e:
-        logger.error(f"Ошибка при инициализации базы данных: {e}", exc_info=True)
-        raise
+    max_retries = 5
+    for i in range(max_retries):
+        try:
+            with engine.connect():
+                pass
+            Base.metadata.create_all(bind=engine)
+            logger.info("Таблицы базы данных успешно созданы или уже существовали.")
+            return
+        except Exception as e:
+            logger.warning(f"Ошибка при инициализации базы данных (попытка {i+1}/{max_retries}). Ожидание 3с...: {e}")
+            time.sleep(3)
+    
+    logger.error("Критическая ошибка: Не удалось инициализировать базу данных после всех попыток.")
+    raise
 
 def seed_initial_rules():
     """Добавляет начальные правила (сидирование), используя гибкую модель."""
@@ -43,7 +73,6 @@ def seed_initial_rules():
         with session_scope() as session:
             RuleModel = FlexibleRule
 
-            # High_Amount_Threshold
             if not session.query(RuleModel).filter(RuleModel.name == "High_Amount_Threshold").first():
                 rules_to_add.append(RuleModel(
                     name="High_Amount_Threshold",
@@ -53,11 +82,11 @@ def seed_initial_rules():
                     params={
                         "field": "amount",
                         "operator": "GREATER_THAN",
-                        "value": 5000.00
+                        "value": 5000.00,
+                        "score": 50
                     }
                 ))
 
-            # Multiple_Small_Transfers
             if not session.query(RuleModel).filter(RuleModel.name == "Multiple_Small_Transfers").first():
                 rules_to_add.append(RuleModel(
                     name="Multiple_Small_Transfers",
@@ -68,24 +97,24 @@ def seed_initial_rules():
                         "window_minutes": 1,
                         "min_count": 5,
                         "max_amount": 100.00,
-                        "group_by": "sender_id"
+                        "group_by": "user_id",
+                        "score": 30
                     }
                 ))
-
-            # ML_Score_Threshold
+            
             if not session.query(RuleModel).filter(RuleModel.name == "ML_Score_Threshold").first():
-                rules_to_add.append(RuleModel(
+                 rules_to_add.append(RuleModel(
                     name="ML_Score_Threshold",
                     type="ML",
                     priority=30,
                     status="ACTIVE",
                     params={
-                        "score_field": "metadata.ml_score",
-                        "threshold": 0.95
+                        "score_field": "ml_score",
+                        "threshold": 0.95,
+                        "score": 70
                     }
-                ))
-
-            # Combined_Risk (Приоритет 100 - должен выполняться последним)
+                 ))
+            
             if not session.query(RuleModel).filter(RuleModel.name == "Combined_Risk").first():
                 rules_to_add.append(RuleModel(
                     name="Combined_Risk",
@@ -93,8 +122,9 @@ def seed_initial_rules():
                     priority=100,
                     status="ACTIVE",
                     params={
-                        "sub_rule_names": ["ML_Score_Threshold", "Multiple_Small_Transfers"], 
-                        "operator": "OR" 
+                        "sub_rule_names": ["ML_Score_Threshold", "Multiple_Small_Transfers"],
+                        "operator": "OR",
+                        "score": 0
                     }
                 ))
 
@@ -114,18 +144,70 @@ def seed_initial_rules():
 @contextmanager
 def session_scope():
     """Предоставляет транзакционную область для работы с БД."""
-    session = SessionLocal()
+    session: Session = SessionLocal()
     try:
         yield session
         session.commit()
-    except Exception as e:
+    except IntegrityError as e:
         logger.error(f"Ошибка транзакции БД, откат: {e}", exc_info=True)
+        session.rollback()
+        raise
+    except Exception as e:
+        logger.error(f"Общая ошибка транзакции БД, откат: {e}", exc_info=True)
         session.rollback()
         raise
     finally:
         session.close()
 
+def save_transaction_result(
+    transaction_data: Dict[str, Any], 
+    final_status: str, 
+    score: int, 
+    alert_logs: List[Dict[str, Any]]
+):
+    """
+    Сохраняет окончательный результат обработки транзакции (TransactionResult) 
+    и сработавшие алерты (AlertLog).
+    """
+    
+    correlation_id = transaction_data.get('correlation_id', 'N/A')
+    
+    tx_timestamp_unix = transaction_data.get('timestamp')
+    tx_timestamp_dt = _to_datetime(tx_timestamp_unix)
+
+    if tx_timestamp_dt is None:
+        logger.error(f"Отсутствует или некорректная метка времени в TX: {correlation_id}. Используем текущее время.")
+        tx_timestamp_dt = datetime.now()
+
+
+    try:
+        with session_scope() as session:
+            result = TransactionResult(
+                correlation_id=correlation_id,
+                final_status=final_status,
+                final_score=score,
+                tx_timestamp=tx_timestamp_dt,
+                processed_at=datetime.now(),
+                is_reviewed=False
+            )
+            session.add(result)
+
+            for alert in alert_logs:
+                alert_obj = AlertLog( 
+                    correlation_id=correlation_id,
+                    rule_id=alert.get('rule_id'),
+                    rule_name=alert.get('rule_name'),
+                    reason=alert.get('reason'),
+                    details=alert.get('details', {})
+                )
+                session.add(alert_obj)
+
+    except Exception as e:
+        logger.error(f"Критическая ошибка сохранения результата для TX {correlation_id}: {e}", exc_info=True)
+        raise
+
 def get_db():
     """Генератор зависимостей для FastAPI (для маршрутов)."""
     with session_scope() as db:
         yield db
+

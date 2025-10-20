@@ -1,7 +1,7 @@
 # rule-engine/src/schemas/rule_schemas.py
 
-from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field
+from typing import Optional, Dict, Any, List
 
 class MLFeatureConfig(BaseModel):
     """Схема конфигурации, описывающая, какие признаки использует ML-модель."""

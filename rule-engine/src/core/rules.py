@@ -1,12 +1,13 @@
 # rule-engine/src/core/rules.py
-from abc import ABC, abstractmethod
-from datetime import timedelta 
-from typing import Dict, Any
-import numpy as np
-import logging
-import pickle
-import time
 
+import time
+import pickle
+import logging
+import numpy as np
+from redis import Redis
+from datetime import timedelta
+from abc import ABC, abstractmethod
+from typing import Dict, Any, Optional, List
 from .feature_builder import FeatureBuilder
 
 logger = logging.getLogger(__name__)
@@ -53,9 +54,10 @@ class RuleContext:
     Контейнер для вспомогательной информации, необходимой правилам.
     Для Pattern Rules здесь будет храниться доступ к истории транзакций (Redis).
     """
-    def __init__(self, tx_time: float, history_store: Any):
+    def __init__(self, tx_time: float, history_store: Any, sub_rule_results: Optional[Dict[str, 'RuleResult']] = None):
         self.tx_time = tx_time
         self.history_store = history_store
+        self.sub_rule_results = sub_rule_results or {}
 
     @classmethod
     def from_transaction(cls, transaction: Dict[str, Any], redis_client: Any):
@@ -72,13 +74,15 @@ class Rule(ABC):
                  type: str,
                  params: Dict[str, Any],
                  priority: int = 100,
-                 status: str = 'ACTIVE'):
+                 status: str = 'ACTIVE',
+                 score: int = 0):
         self.id = id
         self.name = name
         self.type = type
         self.params = params
         self.priority = priority
         self.status = status
+        self.score = score
 
     @abstractmethod
     def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
@@ -193,8 +197,9 @@ class MLRule(Rule):
                  type: str,
                  params: Dict[str, Any],
                  priority: int = 100,
-                 status: str = 'ACTIVE'):
-        super().__init__(id, name, type, params, priority, status)
+                 status: str = 'ACTIVE',
+                 score: int = 0):
+        super().__init__(id, name, type, params, priority, status, score)
 
         self.threshold = self.params.get('threshold', 0.7)
         self.model_path = self.params.get('model_path')
@@ -286,8 +291,6 @@ class CompositeRule(Rule):
     Правило, комбинирующее результаты других правил (подправил) с помощью
     логического оператора (AND/OR).
     
-    Для корректной работы требуется, чтобы RuleEngine собирал результаты всех
-    правил и передавал их в контекст (context.sub_rule_results).
     """
     def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
         start_time = time.perf_counter()
@@ -309,8 +312,9 @@ class CompositeRule(Rule):
                 for rule_id in sub_rule_ids
                 if context.sub_rule_results.get(rule_id) is not None 
             ]
-
-            triggered_count = sum(1 for res in sub_results if res.triggered)
+            valid_results = [res for res in sub_results if not res.reason.startswith(("Ошибка", "Модель не загружена", "Превышен таймаут"))]
+#            triggered_count = sum(1 for res in sub_results if res.triggered)
+            triggered_count = sum(1 for res in valid_results if res.triggered)
             final_reason = f"Composite Rule: {operator} ({triggered_count}/{len(sub_rule_ids)} подправил сработало)."
 
             if operator == 'AND':
@@ -336,4 +340,19 @@ class CompositeRule(Rule):
             triggered = False
 
         exec_time = (time.perf_counter() - start_time) * 1000
-        return RuleResult(triggered, final_reason if triggered else "", exec_time)
+#        return RuleResult(triggered, final_reason if triggered else "", exec_time)
+        if triggered:
+            return RuleResult.alert(final_reason, exec_time)
+        else:
+            return RuleResult.processed(exec_time)
+
+RULE_TYPE_MAPPING: Dict[str, type] = {
+    "THRESHOLD": ThresholdRule,
+    "PATTERN": PatternRule,
+    "ML_MODEL": MLRule,
+    "COMPOSITE": CompositeRule,
+}
+
+def get_rule_class(rule_type: str) -> Optional[type]:
+    """Возвращает класс правила по его строковому типу."""
+    return RULE_TYPE_MAPPING.get(rule_type)
