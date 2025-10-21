@@ -3,6 +3,9 @@
 import logging
 from fastapi import FastAPI
 from typing import Optional, Any
+from fastapi.responses import Response
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST, Counter, Gauge
+
 from .core.engine import RuleEngine
 from .logging_config import setup_logging
 from .core.repository import RuleRepository
@@ -19,6 +22,7 @@ rule_engine: Optional[RuleEngine] = None
 redis_cli: Optional[Any] = None
 consumer_thread: Optional[TransactionConsumer] = None
 alert_producer: Optional[AlertProducer] = None
+SERVICE_UP = Gauge('rule_engine_service_up', 'Shows if the Rule Engine service is running')
 
 app = FastAPI(
     title="Financial Radar Rule Engine MVP",
@@ -57,11 +61,13 @@ def startup_event():
         consumer_thread.start()
         logger.info("Kafka Consumer запущен в фоновом потоке, интегрирован с Rule Engine и Alert Producer..")
 
+    SERVICE_UP.set(1)
     logger.info("--- Инициализация завершена. Система готова. ---")
 
 @app.on_event("shutdown")
 def shutdown_event():
     global consumer_thread, alert_producer
+    SERVICE_UP.set(0)
     if consumer_thread:
         consumer_thread.stop()
         consumer_thread.join(timeout=3)
@@ -137,4 +143,11 @@ def health_check():
             "kafka_producer": producer_status
         }
     }
+
+@app.get("/metrics", summary="Экспорт метрик Prometheus")
+def metrics():
+    """
+    Возвращает метрики в формате, понятном Prometheus, для сбора данных.
+    """
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
