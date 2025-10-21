@@ -47,11 +47,14 @@ class RuleEngine:
         total_risk_score = 0 
         
         current_time = datetime.utcnow()
-        tx_timestamp = transaction.get("transaction_time", current_time)
+#        tx_timestamp = transaction.get("transaction_time", current_time)
+        timestamp_source = transaction.get("timestamp") or transaction.get("transaction_time")
+        tx_timestamp = timestamp_source if timestamp_source is not None else current_time
         if isinstance(tx_timestamp, str):
             try:
                 tx_timestamp = datetime.fromisoformat(tx_timestamp.replace('Z', '+00:00'))
             except ValueError:
+                logger.error(f"Не удалось преобразовать строковую метку времени '{timestamp_source}'. Используем current_time.")
                 tx_timestamp = current_time
 
         extended_transaction_details = transaction.copy()

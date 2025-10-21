@@ -144,6 +144,9 @@ def seed_initial_rules():
 @contextmanager
 def session_scope():
     """Предоставляет транзакционную область для работы с БД."""
+    if SessionLocal is None:
+        logger.critical("База данных не инициализирована. Невозможно создать сессию.")
+        raise Exception("База данных не инициализирована.")
     session: Session = SessionLocal()
     try:
         yield session

@@ -16,17 +16,11 @@ class AlertProducer:
         try:
             bootstrap_servers = KAFKA_BOOTSTRAP_SERVERS.split(',') if isinstance(KAFKA_BOOTSTRAP_SERVERS, str) else KAFKA_BOOTSTRAP_SERVERS
 
-#            self.producer = KafkaProducer(
-#                bootstrap_servers=bootstrap_servers,
-#                value_serializer=lambda v: json.dumps(v).encode('utf-8'),
-#                key_serializer=str.encode,
-#                api_version=(0, 10, 1)
-#            )
             self.producer = KafkaProducer(
                 bootstrap_servers=bootstrap_servers,
                 value_serializer=lambda v: v.encode('utf-8'), 
                 key_serializer=str.encode,
-                acks='1',
+                acks=1,
                 retries=3,
                 api_version=(0, 10, 1)
             )
@@ -47,29 +41,25 @@ class AlertProducer:
         if not self.producer:
             logger.error("Невозможно отправить алерт: Producer не инициализирован.")
             return False
+        alert_data = {}
+        try:
+            alert_data = json.loads(alert_json_string)
+        except json.JSONDecodeError:
+            logger.warning("Не удалось декодировать alert_json_string для логирования.")
 
         try:
-#            alert_data = json.loads(alert_json_string)
-#            future = self.producer.send(
-#               topic=KAFKA_ALERTS_TOPIC,
-#                value=alert_data,
-#                key=key
-#            )
             future = self.producer.send(
                 topic=KAFKA_ALERTS_TOPIC,
                 value=alert_json_string,
                 key=key
             )
-#            future.get(timeout=1)
-
             logger.info(f"Алерт ID {alert_data.get('id', 'N/A')} успешно отправлен.")
             return True
-
         except errors.KafkaTimeoutError:
-            logger.warning("Ошибка таймаута при отправке алерта.")
+            logger.warning("Ошибка таймаута при отправке алерта ID {alert_data.get('id', 'N/A')}.")
             return False
         except Exception as e:
-            logger.error(f"Ошибка при отправке алерта: {e}", exc_info=True)
+            logger.error(f"Ошибка при отправке алерта ID {alert_data.get('id', 'N/A')}: {e}", exc_info=True)
             return False
 
     def close(self):

@@ -26,7 +26,7 @@ cd financial_radar
 
 **Kafka UI** (для мониторинга топиков) будет доступен по адресу: [http://localhost:9021](http://localhost:9021)
 
-**Grafana** будет доступен по адресу: [http://localhost:3001](http://localhost:3001)
+**Grafana UI** будет доступен по адресу: [http://localhost:3001](http://localhost:3001)
 
 **Prometheus UI** будет доступен по адресу: [http://localhost:9090](http://localhost:9090)
 
@@ -164,31 +164,31 @@ cd financial_radar
 │   │   │   ├── alerts_routes.py            # Эндпоинты для получения журнала оповещений (AlertLog)
 │   │   │   ├── ingest_routes.py            # Эндпоинт для приема JSON-тела транзакции от внешних систем и отправки его в топик Kafka
 │   │   │   ├── config.py                   # Константы проекта
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (api)
 │   │   ├── core/                           # Ядро бизнес-логики Rule Engine
 │   │   │   ├── engine.py                   # Основной Rule Engine: оркестрирует выполнение правил
 │   │   │   ├── feature_builder.py          # Логика создания признаков для ML-моделей
 │   │   │   ├── repository.py               # Rule Repository: загрузка и кэширование правил (Hot Reload)
 │   │   │   ├── rules.py                    # Определение базовых и конкретных классов правил (Threshold, ML, Composite)
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (core)
 │   │   ├── consumers/                      # Потребители Kafka
 │   │   │   ├── transaction_consumer.py     # Поток, читающий транзакции из 'raw_transactions' и передающий их в Engine
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (consumers)
 │   │   ├── models/                         # Модели данных (SQLAlchemy, Pydantic для внутренних структур)
-│   │   │   ├── __init__.py                 # Инициализация пакета
+│   │   │   ├── __init__.py                 # Инициализация пакета (models)
 │   │   │   ├── db_models.py                # Классы ORM для PostgreSQL: FlexibleRule, AlertLog, TransactionResult
 │   │   │   └── schemas.py                  # Pydantic-схемы для валидации (например, входящих транзакций)
 │   │   ├── producers/                      # Производители Kafka
 │   │   │   ├── alert_producer.py           # Отправляет оповещения (Alerts) в топик 'fraud_alerts'
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (producers)
 │   │   ├── schemas/                        # Pydantic-схемы для API (Rule CRUD, Alert view)
 │   │   │   ├── rule_schemas.py             # Схемы для создания и обновления правил
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (schemas)
 │   │   ├── services/                       # Вспомогательные сервисы (подключение и управление ресурсами)
 │   │   │   ├── db_service.py               # Настройка соединения, инициализация (init_db, seed_initial_rules) и session_scope() для PostgreSQL
 │   │   │   ├── cache_service.py            # Управление кэшем активных правил в Redis
 │   │   │   ├── redis_client.py             # Инициализация глобального клиента Redis
-│   │   │   └── __init__.py                 # Инициализация пакета
+│   │   │   └── __init__.py                 # Инициализация пакета (services)
 │   │   ├── __init__.py                     # Инициализация пакета (src)
 │   │   ├── app.py                          # Главный файл FastAPI: инициализация (startup_event) и Health Check
 │   │   └── logging_config.py               # Настройка логирования для всего приложения
