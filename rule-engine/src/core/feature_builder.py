@@ -1,11 +1,10 @@
 # rule-engine/src/core/feature_builder.py
 
-import numpy as np
 import math
-from typing import Dict, Any, List
-from datetime import datetime
 import logging
-
+import numpy as np
+from datetime import datetime
+from typing import Dict, Any, List
 from ..schemas.rule_schemas import MLFeatureConfig
 
 logger = logging.getLogger(__name__)
@@ -46,12 +45,12 @@ class FeatureBuilder:
 
         return features
 
-    def build_features(self, tx: Dict[str, Any], context: Dict[str, Any]) -> np.ndarray:
+    def build_features(self, tx: Dict[str, Any], history_store: Any) -> np.ndarray:
         """
         Собирает признаки из транзакции (tx) и контекста (context) в вектор.
 
         :param tx: Сырые данные транзакции.
-        :param context: Агрегированные данные от Window/Pattern Rules.
+        :param history_store: Агрегированные данные от Window/Pattern Rules.
         :return: Вектор признаков np.ndarray (1D или 2D, в зависимости от модели).
         """
         features_dict = {}
@@ -81,27 +80,43 @@ class FeatureBuilder:
 
                 features_dict['hour_of_day'] = tx_time.hour
             except Exception:
-                # Дефолт при ошибке парсинга времени (например, -1 или 0)
+                # Дефолт при ошибке парсинга времени
                 features_dict['hour_of_day'] = 0
                 logger.warning("Ошибка парсинга времени транзакции для hour_of_day. Использован дефолт 0.")
 
-        # -------------------- 2. Признаки из Context --------------------
+        # -------------------- 2. Признаки из history_store --------------------
 
-        # Переиспользование агрегатов (ключи должны совпадать с тем, что пишут Window Rules)
-        # Предполагаем, что ключ формируется как 'sender_cnt_10m'
         sender_id = tx.get('sender_id')
 
         if self.config.use_agg_10m_cnt:
-            # Ключ может быть: 'sender_id_101_cnt_10m' или просто 'cnt_10m' в контексте
-            features_dict['cnt_10m'] = context.get(f'{sender_id}_cnt_10m', 0)
+#            features_dict['cnt_10m'] = context.get(f'{sender_id}_cnt_10m', 0)
+            redis_key_cnt = f'{sender_id}_cnt_10m'
+            cnt_val = history_store.get(redis_key_cnt)
+            try:
+                if cnt_val:
+                    features_dict['cnt_10m'] = int(cnt_val.decode('utf-8'))
+                else:
+                    features_dict['cnt_10m'] = 0
+            except Exception:
+                features_dict['cnt_10m'] = 0
+                logger.warning(f"Ошибка конвертации cnt_10m для ключа {redis_key_cnt}. Использован дефолт 0.")
 
         if self.config.use_agg_10m_sum:
-            features_dict['sum_10m'] = context.get(f'{sender_id}_sum_10m', 0.0)
+#            features_dict['sum_10m'] = context.get(f'{sender_id}_sum_10m', 0.0)
+            redis_key_sum = f'{sender_id}_sum_10m'
+            sum_val = history_store.get(redis_key_sum) 
+            try:
+                if sum_val:
+                    features_dict['sum_10m'] = float(sum_val.decode('utf-8'))
+                else:
+                    features_dict['sum_10m'] = 0.0
+            except Exception:
+                features_dict['sum_10m'] = 0.0
+                logger.warning(f"Ошибка конвертации sum_10m для ключа {redis_key_sum}. Использован дефолт 0.0.")
 
         # -------------------- 3. Финальная сборка --------------------
 
-        # Сборка вектора в **фиксированном** порядке, используя 0/дефолты для пропущенных
         feature_vector = [features_dict.get(name, 0) for name in self.feature_order]
 
-        # Модель ожидает 2D массив, даже для одного примера: [[feature_1, feature_2, ...]]
         return np.array([feature_vector], dtype=np.float32)
+
