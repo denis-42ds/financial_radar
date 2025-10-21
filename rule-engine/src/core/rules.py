@@ -4,11 +4,11 @@ import time
 import pickle
 import logging
 import numpy as np
-from redis import Redis
 from datetime import timedelta
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List
 from .feature_builder import FeatureBuilder
+from .. import config
 
 logger = logging.getLogger(__name__)
 
@@ -167,14 +167,9 @@ class PatternRule(Rule):
             pipe.zadd(redis_key, {str(time.time()): time.time()})
         else:
             pipe.set('placeholder', '1', ex=1)
-#        pipe.zadd(redis_key, {str(time.time()): time.time()})
-#        min_score = time.time() - (window_minutes * 60)
-#        pipe.zremrangebyscore(redis_key, 0, min_score)
         pipe.expire(redis_key, int(window_minutes * 60 * 1.2)) 
-#        pipe.zcard(redis_key)
         results = pipe.execute()
-#        current_count = results[-1]
-        current_count = results[1]
+        current_count = results[2]
 
         logger.info(f"Redis Key: {redis_key}. Count: {current_count}. Required: {min_count}")
 
@@ -202,11 +197,9 @@ class MLRule(Rule):
         super().__init__(id, name, type, params, priority, status, score)
 
         self.threshold = self.params.get('threshold', 0.7)
-        self.model_path = self.params.get('model_path')
+        self.model_path = self.params.get('model_path', config.ML_MODEL_PATH)
         self.model_version = self.params.get('model_version', 'v0.0')
-
         self.model = self._load_model()
-
         feature_config = self.params.get('features', {})
         self.feature_builder = FeatureBuilder(feature_config)
 
@@ -219,7 +212,7 @@ class MLRule(Rule):
         try:
             with open(self.model_path, 'rb') as f:
                 model = pickle.load(f)
-            logger.info(f"MLRule {self.name}: Модель {self.model_version} успешно загружена.")
+            logger.info(f"MLRule {self.name}: Модель {self.model_version} успешно загружена из {self.model_path}.")
             # Прогрев модели (холостой инференс)
             # model.predict(np.zeros((1, len(self.feature_builder.feature_order))))
             return model

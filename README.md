@@ -17,12 +17,12 @@
 ⚠️ Убедитесь, что **Docker** и **Docker Compose** установлены в вашей системе.
 
 ```bash
-git clone https://github.com/denis-42ds/financial_radar.git
-cd financial_radar
+git clone https://git.codenrock.com/it-one-cup-code-analyst-1568/cnrprod1760717186-team-87955/repozitorij-dlya-raboty-7408.git
+cd repozitorij-dlya-raboty-7408
 ```
 
 ## Запуск всех сервисов (Kafka, Postgres, Redis, Prometheus, Grafana, Rule Engine)
-`docker compose up -d --build`, либо `make up`
+`make up`, либо `docker compose up -d --build` 
 
 **Kafka UI** (для мониторинга топиков) будет доступен по адресу: [http://localhost:9021](http://localhost:9021)
 
@@ -82,7 +82,7 @@ cd financial_radar
   "correlation_id": "tx-123456789-test-high",
   "sender_id": 101,
   "recipient_id": 202,
-  "amount": 9000.00,  // Достаточно высокая сумма для срабатывания THRESHOLD и ML правил
+  "amount": 9000.00,
   "currency": "USD",
   "timestamp": 1730000000
 }
@@ -131,7 +131,7 @@ cd financial_radar
   "log_id": 42,
   "correlation_id": "tx-123456789-test-high",
   "rule_name": "High_Amount_Threshold",
-  "transaction_details": {...}, // Полный JSON транзакции
+  "transaction_details": {...},
   "rule_id_triggered": "uuid-rule-id",
   "created_at": "2025-10-02T10:00:00.000000Z",
   "status": "PENDING"

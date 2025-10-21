@@ -90,6 +90,7 @@ services:
       ML_MODEL_PATH: ${ML_MODEL_PATH}
     volumes:
       - ./rule-engine:/app/rule-engine
+      - ./resources:/app/resources
 
   ml-trainer:
     build:
@@ -108,6 +109,7 @@ services:
     command: python rule-engine/src/ml_trainer.py
     volumes:
       - ./rule-engine:/app/rule-engine
+      - ./resources:/app/resources
 
   notification-worker:
     build:
