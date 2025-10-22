@@ -25,3 +25,14 @@ ML_MODEL_PATH = os.path.abspath(os.getenv("ML_MODEL_PATH", "resources/models/mod
 
 # --- Rule Engine Configuration ---
 RULE_CACHE_TIMEOUT_SECONDS = int(os.getenv("RULE_CACHE_TIMEOUT_SECONDS", "30"))
+
+EMAIL_ENABLED = os.environ.get("EMAIL_ENABLED", "False").lower() in ('true', '1', 't')
+EMAIL_SMTP_SERVER = os.environ.get("EMAIL_SMTP_SERVER", "smtp.yandex.ru")
+EMAIL_SMTP_PORT = int(os.environ.get("EMAIL_SMTP_PORT", 465))
+EMAIL_SENDER = os.environ.get("EMAIL_SENDER", "fraud-alerts@yandex.ru")
+EMAIL_RECIPIENT = os.environ.get("EMAIL_RECIPIENT", "security-team@example.com")
+EMAIL_PASSWORD = os.environ.get("EMAIL_PASSWORD")
+
+TELEGRAM_ENABLED = os.environ.get("TELEGRAM_ENABLED", "False").lower() in ('true', '1', 't')
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")

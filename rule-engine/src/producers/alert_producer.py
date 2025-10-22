@@ -2,7 +2,9 @@
 
 import json
 import logging
+from typing import Optional
 from kafka import KafkaProducer, errors
+from ..services.alert_dispatcher import AlertDispatcher
 from ..config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_ALERTS_TOPIC
 
 logger = logging.getLogger(__name__)
@@ -11,8 +13,13 @@ class AlertProducer:
     """
     Класс-производитель Kafka для отправки оповещений о мошенничестве (AlertLog)
     в отдельный топик (fraud_alerts) для дальнейшей обработки (например, UI, дашборды).
+
+    Также вызывает AlertDispatcher для немедленной отправки уведомлений.
     """
-    def __init__(self):
+    def __init__(self, alert_dispatcher: Optional[AlertDispatcher] = None):
+        self.dispatcher = alert_dispatcher
+        self.producer: Optional[KafkaProducer] = None
+        self.is_initialized = True
         try:
             bootstrap_servers = KAFKA_BOOTSTRAP_SERVERS.split(',') if isinstance(KAFKA_BOOTSTRAP_SERVERS, str) else KAFKA_BOOTSTRAP_SERVERS
 
@@ -27,12 +34,15 @@ class AlertProducer:
             logger.info(f"AlertProducer инициализирован для топика '{KAFKA_ALERTS_TOPIC}'.")
         except Exception as e:
             logger.critical(f"Критическая ошибка при инициализации AlertProducer: {e}", exc_info=True)
-            self_producer = None
+            self.producer = None
             self.is_initialized = False
+
+        if self.dispatcher:
+            logger.info("AlertProducer успешно интегрирован с AlertDispatcher для мгновенных уведомлений.")
 
     def send_alert(self, alert_json_string: str, key: str) -> bool:
         """
-        Отправляет готовое JSON-сообщение об оповещении в топик 'fraud_alerts'.
+        Отправляет готовое JSON-сообщение об оповещении в топик Kafka и вызывает диспетчер.
 
         :param alert_json_string: JSON-строка, содержащая данные AlertLog.
         :param key: Ключ сообщения (например, ID транзакции) для партиционирования.
@@ -45,7 +55,11 @@ class AlertProducer:
         try:
             alert_data = json.loads(alert_json_string)
         except json.JSONDecodeError:
-            logger.warning("Не удалось декодировать alert_json_string для логирования.")
+            logger.warning("Не удалось декодировать alert_json_string. Отправка в Kafka продолжается, диспетчер пропущен.")
+            pass
+
+        if self.dispatcher and alert_data:
+            self.dispatcher.dispatch(alert_data)
 
         try:
             future = self.producer.send(
