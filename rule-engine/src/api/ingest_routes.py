@@ -1,52 +1,52 @@
 # rule-engine/src/api/ingest_api.py
 
 import logging
-from typing import Dict, Any
-from fastapi import APIRouter, HTTPException, Depends
-
-from ..producers.kafka_producer import KafkaProducer, get_producer
-from ..config import KAFKA_RAW_TRANSACTIONS_TOPIC
+from datetime import datetime
+from typing import Optional, Dict, Any
+from fastapi import APIRouter, HTTPException, status
 from ..models.schemas import TransactionData
+from ..producers.transaction_producer import TransactionProducer
 
 logger = logging.getLogger(__name__)
+transaction_producer = TransactionProducer()
 
-router = APIRouter()
-
-@router.post(
-    "/transactions",
-    status_code=202,
-    response_model=Dict[str, str],
-    summary="Принять и отправить новую транзакцию в Kafka"
+ingest_router = APIRouter(
+    prefix="/ingest",
+    responses={404: {"description": "Not found"}},
 )
-async def ingest_transaction(
-    transaction_data: TransactionData,
-    producer: KafkaProducer = Depends(get_producer)
-) -> Dict[str, str]:
+
+@ingest_router.post("/", status_code=status.HTTP_202_ACCEPTED)
+async def ingest_transaction(transaction: TransactionData):
     """
-    Принимает транзакцию от внешнего источника, валидирует ее
-    и асинхронно отправляет в топик 'raw_transactions' для обработки Rule Engine.
+    Принимает транзакцию и отправляет ее в топик Kafka (raw_transactions) для последующей обработки.
+    
+    Использует схему TransactionData из src/models/schemas.py.
     """
-    try:
-        tx_dict = transaction_data.model_dump(mode='json')
-        key = tx_dict["correlation_id"].encode('utf-8')
+    
+    transaction_data = transaction.model_dump(by_alias=True)
+    
+    if transaction_data.get('timestamp') is None:
+        transaction_data['timestamp'] = int(datetime.utcnow().timestamp())
+    
+    logger.info(f"Получен входящий запрос на прием транзакции: {transaction_data['correlation_id']}")
 
-        producer.send_message(
-            topic=KAFKA_RAW_TRANSACTIONS_TOPIC,
-            value=tx_dict,
-            key=key
-        )
+    success = transaction_producer.send_transaction(transaction_data)
 
-        logger.info(f"Транзакция TX ID {tx_dict['correlation_id']} успешно принята и отправлена в Kafka.")
-
+    if success:
         return {
-            "correlation_id": tx_dict["correlation_id"],
             "status": "Accepted",
-            "message": "Transaction submitted to Kafka for processing."
+            "message": "Transaction submitted to Kafka topic 'raw_transactions' for asynchronous processing.",
+            "correlation_id": transaction_data['correlation_id']
         }
-
-    except Exception as e:
-        logger.error(f"Ошибка при отправке транзакции в Kafka: {e}", exc_info=True)
+    else:
+        logger.error(f"Не удалось отправить транзакцию {transaction_data['correlation_id']} в Kafka. Проверьте соединение.")
         raise HTTPException(
-            status_code=500,
-            detail="Внутренняя ошибка сервера при отправке сообщения в Kafka."
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Kafka service is unavailable or transaction failed to send."
         )
+
+@ingest_router.on_event("shutdown")
+def shutdown_event():
+    transaction_producer.close()
+    logger.info("Закрытие Transaction Producer при выключении API.")
+

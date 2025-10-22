@@ -1,5 +1,6 @@
 # rule-engine/src/app.py
 
+import os
 import logging
 from fastapi import FastAPI
 from typing import Optional, Any
@@ -9,10 +10,13 @@ from prometheus_client import generate_latest, CONTENT_TYPE_LATEST, Counter, Gau
 from .core.engine import RuleEngine
 from .logging_config import setup_logging
 from .core.repository import RuleRepository
-from .api import rules_routes, alerts_routes
+from .api.ingest_routes import ingest_router
 from .services.redis_client import init_redis
 from .producers.alert_producer import AlertProducer
+from .services.alert_dispatcher import AlertDispatcher
+from .api import rules_routes, alerts_routes, reporting_routes
 from .consumers.transaction_consumer import TransactionConsumer
+from .models.schemas import TransactionData, RuleBase, AlertLogResponse
 from .services.db_service import init_db, seed_initial_rules, get_db, session_scope
 
 logger = setup_logging()
@@ -22,6 +26,7 @@ rule_engine: Optional[RuleEngine] = None
 redis_cli: Optional[Any] = None
 consumer_thread: Optional[TransactionConsumer] = None
 alert_producer: Optional[AlertProducer] = None
+alert_dispatcher: Optional[AlertDispatcher] = None
 SERVICE_UP = Gauge('rule_engine_service_up', 'Shows if the Rule Engine service is running')
 
 app = FastAPI(
@@ -32,6 +37,8 @@ app = FastAPI(
 
 app.include_router(rules_routes.router, prefix="/api", tags=["Rules"])
 app.include_router(alerts_routes.router, prefix="/api", tags=["Alerts"])
+app.include_router(reporting_routes.router, prefix="/api", tags=["Reporting"])
+app.include_router(ingest_router, prefix="/api", tags=["Transactions"])
 
 @app.on_event("startup")
 def startup_event():
@@ -52,10 +59,24 @@ def startup_event():
     # 4. Инициализация Rule Engine
     rule_engine = RuleEngine(repository=rule_repository, redis_cli=redis_cli)
 
-    # 5. Инициализация Alert Producer
-    alert_producer = AlertProducer()
+    # 5. Инициализация Alert Dispatcher (NEW)
+#    TG_CONFIG = {
+#        "token": os.getenv("TG_BOT_TOKEN"),
+#        "chat_id": os.getenv("TG_CHAT_ID")
+#    }
+#    EMAIL_CONFIG = {
+#        "password": os.getenv("EMAIL_APP_PWD"),
+#        "sender": os.getenv("SMTP_SENDER_EMAIL"),
+#        "recipient": os.getenv("SMTP_RECIPIENT_EMAIL")
+#    }
+    alert_dispatcher = AlertDispatcher()#telegram_config=TG_CONFIG, email_config=EMAIL_CONFIG)
+    logger.info("Alert Dispatcher инициализирован и готов к работе.")
 
-    # 6. Запуск Kafka Consumer (передаем Engine)
+    # 6. Инициализация Alert Producer (передаем Dispatcher)
+    alert_producer = AlertProducer(alert_dispatcher=alert_dispatcher)
+    logger.info("Alert Producer инициализирован, интегрирован с Alert Dispatcher.")
+
+    # 7. Запуск Kafka Consumer (передаем Engine и Producer)
     if consumer_thread is None or not consumer_thread.is_alive():
         consumer_thread = TransactionConsumer(rule_engine=rule_engine, alert_producer=alert_producer)
         consumer_thread.start()
@@ -125,7 +146,13 @@ def health_check():
     # 4. Проверка Kafka Producer
     producer_status = check_kafka_producer_health()
 
-    # 5. Общий статус
+    # 5. Проверка Alert Dispatcher (проверяем включены ли каналы)
+    if alert_dispatcher:
+        alert_status = f"TG:{'ON' if alert_dispatcher.telegram_enabled else 'OFF'} | Email:{'ON' if alert_dispatcher.email_enabled else 'OFF'}"
+    else:
+        alert_status = "uninitialized"
+
+    # 6. Общий статус
     overall_status = "ok"
     if redis_status == "down" or db_status == "down" or kafka_status == "down" or producer_status == "down":
         overall_status = "degraded"
@@ -140,7 +167,8 @@ def health_check():
             "redis": redis_status, 
             "postgresql": db_status, 
             "kafka_consumer": kafka_status,
-            "kafka_producer": producer_status
+            "kafka_producer": producer_status,
+            "alert_dispatcher": alert_status
         }
     }
 
