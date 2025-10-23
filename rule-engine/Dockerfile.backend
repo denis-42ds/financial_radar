@@ -17,8 +17,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 && \
     apt-get remove --purge -y libpq-dev && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
-# COPY resources /app/resources
-# COPY ./resources ./resources
 COPY rule-engine/src ./src
 COPY rule-engine/tests ./tests
 

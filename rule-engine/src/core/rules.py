@@ -99,7 +99,7 @@ class ThresholdRule(Rule):
         operator = self.params.get('operator')
         value = self.params.get('value')
         
-        tx_value = transaction.get(field)
+        tx_value = _get_value_from_tx(transaction, field)
         triggered = False
         exec_time = 0.0
 
@@ -133,53 +133,88 @@ class PatternRule(Rule):
     """
     Правило, основанное на подсчете событий в заданном временном окне (Redis).
     (Например, 5 транзакций менее 500$ за 10 минут).
+    
+    Теперь поддерживает группировку по нескольким полям (group_fields) 
+    и выбирает максимальный счетчик.
     """
     def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
         start_time = time.perf_counter()
-
         window_minutes = self.params.get('window_minutes')
         min_count = self.params.get('min_count')
         max_amount = self.params.get('max_amount')
-        group_by_field = self.params.get('group_by')
+        group_fields = self.params.get('group_fields', []) 
+        tx_id = transaction.get('correlation_id', str(context.tx_time))
+        tx_amount = _get_value_from_tx(transaction, 'amount') 
 
-        tx_amount = transaction.get('amount', 0)
+        logger.info(f"--- Проверка Pattern Rule '{self.name}' (Tx ID: {tx_id}) ---")
+        logger.info(f"Pattern Rule '{self.name}': Params: min_count={min_count}, max_amount={max_amount}, window_minutes={window_minutes}, group_fields='{group_fields}'")
+        logger.info(f"Pattern Rule '{self.name}': Tx Amount: {tx_amount}")
 
-        logger.info(f"--- Проверка Pattern Rule '{self.name}' ---")
-        logger.info(f"Params: min_count={min_count}, max_amount={max_amount}, window={window_minutes} min")
-        logger.info(f"Tx Amount: {tx_amount}. Check: {tx_amount <= max_amount}")
+        if tx_amount is None:
+            exec_time = (time.perf_counter() - start_time) * 1000
+            return RuleResult.skip(f"Ошибка: поле 'amount' отсутствует.", exec_time)
 
         if tx_amount > max_amount:
+            logger.info(f"Pattern Rule '{self.name}': Пропуск. Сумма {tx_amount} > Max Amount {max_amount}.")
             exec_time = (time.perf_counter() - start_time) * 1000
-            return RuleResult(False, "", exec_time)
+            return RuleResult.processed(exec_time)
+        
+        max_count = 0
+        group_details = {}
 
-        group_id = transaction.get(group_by_field)
-        if group_id is None:
+        if not group_fields or not isinstance(group_fields, list):
             exec_time = (time.perf_counter() - start_time) * 1000
-            return RuleResult(False, f"Ошибка: поле группировки '{group_by_field}' отсутствует.", exec_time)
+            logger.error(f"Pattern Rule '{self.name}': КЛЮЧЕВАЯ ОШИБКА: Параметр 'group_fields' не указан или не является списком.")
+            return RuleResult.skip(f"Ошибка: 'group_fields' не указан в правиле.", exec_time)
 
-        redis_key = f"pattern:{self.id}:{group_by_field}:{group_id}"
-        redis_cli = context.history_store
-        pipe = redis_cli.pipeline()
-        min_score = time.time() - (window_minutes * 60)
-        pipe.zremrangebyscore(redis_key, 0, min_score)
-        pipe.zcard(redis_key)
-        if tx_amount <= max_amount:
-            pipe.zadd(redis_key, {str(time.time()): time.time()})
-        else:
-            pipe.set('placeholder', '1', ex=1)
-        pipe.expire(redis_key, int(window_minutes * 60 * 1.2)) 
-        results = pipe.execute()
-        current_count = results[2]
+        for field in group_fields:
+            group_id = _get_value_from_tx(transaction, field)
 
-        logger.info(f"Redis Key: {redis_key}. Count: {current_count}. Required: {min_count}")
+            if group_id is None or (isinstance(group_id, str) and not str(group_id).strip()):
+                logger.warning(f"Pattern Rule '{self.name}': Поле группировки '{field}' отсутствует или имеет пустое значение ({group_id}). Пропуск этого поля.")
+                continue
 
-        triggered = current_count >= min_count
+            group_id = str(group_id)
+            redis_key = f"pattern:{self.id}:{field}:{group_id}"
+            redis_cli = context.history_store
 
-        reason = f"Обнаружен паттерн: {current_count} транзакций > $0, < ${max_amount} за {window_minutes} мин. (Порог: {min_count})." if triggered else ""
+            pipe = redis_cli.pipeline()
+            current_ts = time.time()
+            min_score = current_ts - (window_minutes * 60)
+            pipe.zremrangebyscore(redis_key, 0, min_score)
+            pipe.zadd(redis_key, {tx_id: current_ts})
+            pipe.zcard(redis_key)
+            pipe.expire(redis_key, int(window_minutes * 60 * 1.2)) 
+
+            results = pipe.execute()
+
+            try:
+                current_count = results[2]
+            except (IndexError, TypeError):
+                current_count = -1
+                logger.error(f"Pattern Rule '{self.name}': Ошибка индексации результатов Redis для поля '{field}'.")
+                continue 
+
+            logger.info(f"Pattern Rule '{self.name}': Field '{field}', ID: {group_id}. Count: {current_count}. Required: {min_count}")
+
+            if current_count > max_count:
+                max_count = current_count
+                group_details = {
+                    "grouped_by_field": field,
+                    "grouped_by_id": group_id,
+                    "count": current_count
+                }
+
+        triggered = max_count >= min_count
+        
+        reason = f"Обнаружен паттерн: {max_count} транзакций <= ${max_amount} за {window_minutes} мин. Группировка по {group_details.get('grouped_by_field', 'N/A')} ID {group_details.get('grouped_by_id', 'N/A')}." if triggered else ""
 
         exec_time = (time.perf_counter() - start_time) * 1000
 
-        return RuleResult(triggered, reason, exec_time)
+        if triggered:
+            return RuleResult.alert(reason, exec_time, details=group_details)
+        else:
+            return RuleResult.processed(exec_time, details={"max_count": max_count, "group_details": group_details})
 
 class MLRule(Rule):
     """
@@ -269,7 +304,6 @@ class MLRule(Rule):
             if triggered:
                 return RuleResult.alert(reason, inference_time_ms, details)
             else:
-                # В случае успеха (не сработало) логируем детали, но причина пуста
                 return RuleResult.processed(inference_time_ms, details)
 
         except Exception as e:
@@ -306,7 +340,6 @@ class CompositeRule(Rule):
                 if context.sub_rule_results.get(rule_id) is not None 
             ]
             valid_results = [res for res in sub_results if not res.reason.startswith(("Ошибка", "Модель не загружена", "Превышен таймаут"))]
-#            triggered_count = sum(1 for res in sub_results if res.triggered)
             triggered_count = sum(1 for res in valid_results if res.triggered)
             final_reason = f"Composite Rule: {operator} ({triggered_count}/{len(sub_rule_ids)} подправил сработало)."
 
@@ -333,7 +366,7 @@ class CompositeRule(Rule):
             triggered = False
 
         exec_time = (time.perf_counter() - start_time) * 1000
-#        return RuleResult(triggered, final_reason if triggered else "", exec_time)
+
         if triggered:
             return RuleResult.alert(final_reason, exec_time)
         else:
