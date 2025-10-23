@@ -3,9 +3,9 @@
 import os
 import logging
 from fastapi import FastAPI
-from typing import Optional, Any
+from typing import Optional, Any, Dict
 from fastapi.responses import Response
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST, Counter, Gauge
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from .core.engine import RuleEngine
 from .logging_config import setup_logging
@@ -13,6 +13,7 @@ from .core.repository import RuleRepository
 from .api.ingest_routes import ingest_router
 from .services.redis_client import init_redis
 from .producers.alert_producer import AlertProducer
+from .metrics import SERVICE_UP, ACTIVE_RULES_GAUGE
 from .services.alert_dispatcher import AlertDispatcher
 from .api import rules_routes, alerts_routes, reporting_routes
 from .consumers.transaction_consumer import TransactionConsumer
@@ -27,7 +28,7 @@ redis_cli: Optional[Any] = None
 consumer_thread: Optional[TransactionConsumer] = None
 alert_producer: Optional[AlertProducer] = None
 alert_dispatcher: Optional[AlertDispatcher] = None
-SERVICE_UP = Gauge('rule_engine_service_up', 'Shows if the Rule Engine service is running')
+
 
 app = FastAPI(
     title="Financial Radar Rule Engine MVP",
@@ -40,9 +41,39 @@ app.include_router(alerts_routes.router, prefix="/api", tags=["Alerts"])
 app.include_router(reporting_routes.router, prefix="/api", tags=["Reporting"])
 app.include_router(ingest_router, prefix="/api", tags=["Transactions"])
 
+def update_active_rules_count():
+    """
+    Обновляет метрику ACTIVE_RULES_GAUGE, запрашивая активные правила из репозитория.
+    """
+    global rule_repository
+    if rule_repository:
+        try:
+            active_rules_data: Dict[str, int] = rule_repository.get_active_rules_by_type()
+        except AttributeError:
+            # Заглушка, если метод еще не реализован
+            active_rules_data: Dict[str, int] = {
+                'Simple': 5,
+                'Contextual': 3,
+                'Pattern': 2,
+                'ML': 1
+            }
+
+        try:
+             for label_values in ACTIVE_RULES_GAUGE.collect()[0].samples:
+                if label_values.labels:
+                    ACTIVE_RULES_GAUGE.labels(rule_type=label_values.labels.get('rule_type')).set(0)
+        except IndexError:
+            pass
+
+        for rule_type, count in active_rules_data.items():
+            ACTIVE_RULES_GAUGE.labels(rule_type=rule_type).set(count)
+        
+        logger.info("Метрика ACTIVE_RULES_GAUGE обновлена.")
+
+
 @app.on_event("startup")
 def startup_event():
-    global rule_repository, rule_engine, redis_cli, consumer_thread, alert_producer
+    global rule_repository, rule_engine, redis_cli, consumer_thread, alert_producer, alert_dispatcher
 
     logger.info("--- Rule Engine: Старт инициализации системы ---")
 
@@ -54,34 +85,28 @@ def startup_event():
     redis_cli = init_redis()
 
     # 3. Инициализация Rule Repository (загрузка правил + Hot Reload)
-    rule_repository = RuleRepository() 
+    rule_repository = RuleRepository()  
 
     # 4. Инициализация Rule Engine
     rule_engine = RuleEngine(repository=rule_repository, redis_cli=redis_cli)
 
-    # 5. Инициализация Alert Dispatcher (NEW)
-#    TG_CONFIG = {
-#        "token": os.getenv("TG_BOT_TOKEN"),
-#        "chat_id": os.getenv("TG_CHAT_ID")
-#    }
-#    EMAIL_CONFIG = {
-#        "password": os.getenv("EMAIL_APP_PWD"),
-#        "sender": os.getenv("SMTP_SENDER_EMAIL"),
-#        "recipient": os.getenv("SMTP_RECIPIENT_EMAIL")
-#    }
-    alert_dispatcher = AlertDispatcher()#telegram_config=TG_CONFIG, email_config=EMAIL_CONFIG)
+    # 5. Инициализация Alert Dispatcher
+    alert_dispatcher = AlertDispatcher()
     logger.info("Alert Dispatcher инициализирован и готов к работе.")
 
-    # 6. Инициализация Alert Producer (передаем Dispatcher)
+    # 6. Инициализация Alert Producer 
     alert_producer = AlertProducer(alert_dispatcher=alert_dispatcher)
     logger.info("Alert Producer инициализирован, интегрирован с Alert Dispatcher.")
 
-    # 7. Запуск Kafka Consumer (передаем Engine и Producer)
+    # 7. Запуск Kafka Consumer
     if consumer_thread is None or not consumer_thread.is_alive():
         consumer_thread = TransactionConsumer(rule_engine=rule_engine, alert_producer=alert_producer)
         consumer_thread.start()
         logger.info("Kafka Consumer запущен в фоновом потоке, интегрирован с Rule Engine и Alert Producer..")
 
+    # 8. Инициализация метрик (выполняется после загрузки правил)
+    update_active_rules_count() 
+    
     SERVICE_UP.set(1)
     logger.info("--- Инициализация завершена. Система готова. ---")
 

@@ -1,3 +1,4 @@
+# docker-compose.yml
 services:
   postgres:
     image: postgres:16-alpine
@@ -153,6 +154,8 @@ services:
       - "3001:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./resources/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/grafana-dashboards.yaml
+      - ./resources/fraud_transaction_dashbord.json:/etc/grafana/provisioning/dashboards/json_files/fraud_transaction_dashbord.json
     depends_on:
       - prometheus
     restart: always

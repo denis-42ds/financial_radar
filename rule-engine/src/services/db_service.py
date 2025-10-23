@@ -97,7 +97,7 @@ def seed_initial_rules():
                         "window_minutes": 1,
                         "min_count": 5,
                         "max_amount": 100.00,
-                        "group_by": "user_id",
+                        "group_fields": ["sender_id", "recipient_id"],
                         "score": 30
                     }
                 ))
@@ -105,7 +105,7 @@ def seed_initial_rules():
             if not session.query(RuleModel).filter(RuleModel.name == "ML_Score_Threshold").first():
                  rules_to_add.append(RuleModel(
                     name="ML_Score_Threshold",
-                    type="ML",
+                    type="ML_MODEL",
                     priority=30,
                     status="ACTIVE",
                     params={

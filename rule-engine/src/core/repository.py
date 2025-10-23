@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 RULE_TYPE_MAPPING: Dict[str, Type[Rule]] = {
     'THRESHOLD': ThresholdRule,
     'PATTERN': PatternRule,
-    'ML': MLRule,
+    'ML_MODEL': MLRule,
     'COMPOSITE': CompositeRule, 
 }
 

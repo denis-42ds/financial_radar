@@ -2,6 +2,7 @@
 
 import ssl
 import json
+import html
 import smtplib
 import logging
 import requests
@@ -73,13 +74,15 @@ class AlertDispatcher:
         Форматирует сообщение для отправки в Telegram, используя HTML-разметку.
         """
         
-        correlation_id = alert.get('correlation_id', 'N/A')
-        timestamp = alert.get('timestamp', 'N/A')
+        correlation_id = html.escape(alert.get('correlation_id', 'N/A'))
+        timestamp = html.escape(alert.get('timestamp', 'N/A'))
         risk_score = alert.get('risk_score', 0)
         triggered_rules_html = ""
         for rule in alert.get('triggered_rules', []):
+            rule_name_safe = html.escape(rule.get('rule_name', 'N/A'))
+            description_safe = html.escape(rule.get('description', 'Нет деталей'))        
             triggered_rules_html += (
-                f"• <b>{rule.get('rule_name', 'N/A')}</b> (Score: {rule.get('score_impact', 0)}): {rule.get('description', 'Нет деталей')}\n"
+                f"• <b>{rule_name_safe}</b> (Score: {rule.get('score_impact', 0)}): {description_safe}\n"
             )
 
         message = (
@@ -115,7 +118,8 @@ class AlertDispatcher:
             logger.info(f"Telegram-оповещение для TX ID {alert.get('correlation_id')} успешно отправлено.")
             return True
         except requests.exceptions.RequestException as e:
-            logger.error(f"Ошибка отправки Telegram-оповещения для TX ID {alert.get('correlation_id')}: {e}")
+            error_details = response.text if 'response' in locals() else str(e)
+            logger.error(f"Ошибка отправки Telegram-оповещения для TX ID {alert.get('correlation_id')}: {error_details}")
             return False
 
     def _send_to_email(self, alert: Dict[str, Any]) -> bool:

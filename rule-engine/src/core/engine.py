@@ -95,8 +95,11 @@ class RuleEngine:
                 
                 logger.warning(f"Правило сработало: {rule.name} (TX: {tx_id}) - Балл: {rule.score}")
 
-            if result.execution_time_ms > 10.0:
-                logger.warning(f"ПРОФИЛИРОВАНИЕ: Правило '{rule.name}' слишком медленное: {result.execution_time_ms:.3f} мс.")
+            try:
+                if float(result.execution_time_ms) > 10.0:
+                    logger.warning(f"ПРОФИЛИРОВАНИЕ: Правило '{rule.name}' слишком медленное: {result.execution_time_ms:.3f} мс.")
+            except (ValueError, TypeError):
+                logger.error(f"Некорректное значение execution_time_ms: {result.execution_time_ms}")
 
         # 4. Сохранение итогового вердикта (в Postgres)
         final_status = "ALERT" if triggered_rules_for_kafka else "PROCESSED"

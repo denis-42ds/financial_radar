@@ -1,0 +1,20 @@
+apiVersion: 1
+
+providers:
+
+  - name: 'transactions_results'
+
+    orgId: 1
+
+    folder: 'transactions_analytics'
+
+    type: file
+
+    disableDeletion: false
+
+    editable: true
+
+    options:
+
+      path: /etc/grafana/provisioning/dashboards/json_files
+      allowUiUpdates: true
