@@ -87,7 +87,9 @@ class RuleRepository:
                             name=db_rule.name,
                             type=db_rule.type,
                             params=db_rule.params,
-                            priority=db_rule.priority
+                            priority=db_rule.priority,
+                            status=db_rule.status,
+                            score=db_rule.score
                         )
                         new_rules_cache.append(rule_instance)
                     except Exception as e:
@@ -106,3 +108,16 @@ class RuleRepository:
         # Возвращаем список под блокировкой, чтобы гарантировать целостность
         with self._lock:
             return self._rules_cache
+
+    def get_active_rules_by_type(self) -> Dict[str, int]:
+        """
+        Подсчитывает количество активных правил, сгруппированных по их типу.
+        Требуется для обновления метрик.
+        """
+        counts: Dict[str, int] = {}
+        # Защита доступа к кэшу в многопоточной среде
+        with self._lock:
+            for rule in self._rules_cache:
+                # Накопление счета по типу правила
+                counts[rule.type] = counts.get(rule.type, 0) + 1
+        return counts

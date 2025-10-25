@@ -5,6 +5,7 @@ import json
 import logging
 from typing import Dict, Any
 from kafka import KafkaConsumer
+from ..services.alert_dispatcher import AlertDispatcher
 from ..config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_ALERTS_TOPIC, KAFKA_GROUP_ID
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -12,7 +13,8 @@ logger = logging.getLogger("NotificationService")
 
 class NotificationService:
     """
-    Воркер, который читает топик с алертами и имитирует отправку уведомлений.
+    Воркер, который читает топик с алертами и отправляет уведомления
+    с использованием AlertDispatcher.
     """
     def __init__(self):
         self.consumer = KafkaConsumer(
@@ -22,27 +24,28 @@ class NotificationService:
             auto_offset_reset='latest',
             value_deserializer=lambda x: json.loads(x.decode('utf-8'))
         )
+        self.dispatcher = AlertDispatcher() 
         self._running = True
         logger.info(f"Notification Service инициализирован. Топик: {KAFKA_ALERTS_TOPIC}")
 
     def _send_notification(self, alert: Dict[str, Any]):
-        """Имитация отправки реального уведомления (email/SMS/Webhook)."""
+        """
+        Использует AlertDispatcher для маршрутизации и отправки 
+        реального уведомления (email/SMS/Webhook).
+        """
+        correlation_id = alert.get('correlation_id', 'N/A')
+        is_dispatched = self.dispatcher.dispatch(alert)
 
-        # Здесь была бы реальная логика вызова внешнего API
-
-        target_user = alert.get('user_id', 'Unknown User')
-        priority = alert.get('priority', 'MEDIUM')
-        rule_name = alert.get('rule_name', 'Unnamed Rule')
-
-        logger.warning(
-            f"!!! УВЕДОМЛЕНИЕ ОТПРАВЛЕНО !!! "
-            f"[Приоритет: {priority}] "
-            f"Пользователь: {target_user}. "
-            f"Сработала: {rule_name}. "
-            f"ID Алерта: {alert.get('alert_id', 'N/A')}"
-        )
-        # Имитация задержки отправки
-        time.sleep(0.01)
+        if is_dispatched:
+             logger.info(
+                f"УВЕДОМЛЕНИЕ ОТПРАВЛЕНО: TX ID {correlation_id}. "
+                f"Отправлено через настроенные каналы."
+            )
+        else:
+             logger.warning(
+                f"УВЕДОМЛЕНИЕ НЕ ОТПРАВЛЕНО: TX ID {correlation_id}. "
+                f"Проверьте конфигурацию (Telegram/Email)."
+            )
 
     def run(self):
         """Основной цикл обработки сообщений."""
@@ -55,8 +58,8 @@ class NotificationService:
                 alert_data = message.value
 
                 try:
-                    logger.info(f"Получен алерт ID {alert_data.get('alert_id')}")
-                    self._send_notification(alert_data)
+                    logger.info(f"Получен алерт для TX ID {alert_data.get('correlation_id')}")
+                    self._send_notification(alert_data) 
 
                 except Exception as e:
                     logger.error(f"Ошибка обработки алерта: {e}", exc_info=True)
@@ -76,3 +79,4 @@ if __name__ == "__main__":
         service.run()
     except Exception as e:
         logger.critical(f"Критическая ошибка в Notification Service: {e}")
+

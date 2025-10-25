@@ -18,16 +18,458 @@
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
-  "id": 1,
   "links": [],
   "liveNow": false,
   "panels": [
     {
       "datasource": {
-        "type": "postgres",
-        "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
       },
-      "description": "Количество транзакций, обрабатываемое в единицу времени.",
+      "description": "Показывает текущий статус работоспособности Rule Engine. Должен быть равен 1. Любое другое значение (или отсутствие данных) сигнализирует о сбое сервиса.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "index": 1,
+                  "text": "DOWN"
+                },
+                "1": {
+                  "index": 0,
+                  "text": "UP"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 0,
+        "y": 0
+      },
+      "id": 12,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "expr": "rule_engine_service_up",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Rule Engine Service Status",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Показывает, сколько секунд прошло с момента последней успешной горячей перезагрузки правил. Должен обновляться после каждого изменения конфигурации. Позволяет настроить алерт, если правила не обновлялись слишком долго.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "dark-red",
+                  "index": 0,
+                  "text": "Too long downtime"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "dthms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 4,
+        "x": 3,
+        "y": 0
+      },
+      "id": 14,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "expr": "(time() - (max(last_rule_reload_timestamp) / 1e9))\nunless\n(time() - (max(last_rule_reload_timestamp) / 1e9) > 1800)",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Time since the last rules reload",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Показывает текущее количество загруженных правил, с разбивкой по категориям (COMPOSITE, ML_MODEL, PATTERN, THRESHOLD). Полезно для контроля, что все типы правил загружены корректно.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 5,
+        "x": 7,
+        "y": 0
+      },
+      "id": 15,
+      "options": {
+        "displayMode": "basic",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "exemplar": false,
+          "expr": "active_rules_count",
+          "instant": false,
+          "interval": "",
+          "legendFormat": "{{rule_type}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Number of active rules by type",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Показывает 95-й и медианный (50-й) перцентили времени, необходимого Rule Engine для обработки одной транзакции, за скользящее 5-минутное окно. P95 является критическим показателем производительности: 95% транзакций обрабатываются быстрее этого времени.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 11,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum(rate(transaction_processing_duration_seconds_bucket[5m])) by (le))",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum(rate(transaction_processing_duration_seconds_bucket[5m])) by (le))",
+          "hide": false,
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Transaction processing delay (P50, P95)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Средняя скорость возникновения ошибок при выполнении логики правил. Любое значение выше нуля требует немедленной настройки оповещений, так как указывает на потерю функциональности движка.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "No data": {
+                  "index": 0,
+                  "text": "0"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 0,
+        "y": 4
+      },
+      "id": 13,
+      "options": {
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(rule_evaluation_errors_total[5m]))",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Rule execution error rate",
+      "transformations": [
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "Time": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "{__name__=\"active_rules_count\", instance=\"rule-engine:8080\", job=\"rule-engine-api\", rule_type=\"COMPOSITE\"}": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "{__name__=\"active_rules_count\", instance=\"rule-engine:8080\", job=\"rule-engine-api\", rule_type=\"ML_MODEL\"}": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "{__name__=\"active_rules_count\", instance=\"rule-engine:8080\", job=\"rule-engine-api\", rule_type=\"PATTERN\"}": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "{__name__=\"active_rules_count\", instance=\"rule-engine:8080\", job=\"rule-engine-api\", rule_type=\"THRESHOLD\"}": {
+                "aggregations": [],
+                "operation": "groupby"
+              }
+            }
+          }
+        }
+      ],
+      "type": "gauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Общее количество транзакций, обработанных Rule Engine за последние 5 минут (скорость обработки). Используется для контроля общего потока данных.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -85,9 +527,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 0
+        "y": 8
       },
-      "id": 3,
+      "id": 10,
       "options": {
         "legend": {
           "calcs": [],
@@ -103,53 +545,61 @@
       "targets": [
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
           },
           "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT\n  DATE_TRUNC('minute', processed_at) AS time,\n  final_status AS \"Status\",\n  COUNT(correlation_id) AS \"Transaction Count\"\nFROM transaction_results\nWHERE\n  processed_at BETWEEN $__timeFrom() AND $__timeTo()\nGROUP BY 1, 2\nORDER BY 1",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
+          "expr": "sum(rate(transaction_processing_duration_seconds_count[5m]))",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
         }
       ],
-      "title": "Performance",
+      "title": "Total number of transactions processed (streaming speed)",
       "type": "timeseries"
     },
     {
       "datasource": {
-        "type": "postgres",
-        "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
       },
-      "description": "Последние алерты для быстрой проверки.",
+      "description": "Показывает скорость поступления транзакций, сгруппированных по их финальному статусу: APPROVED (одобрено, без фрода), FRAUD (обнаружен фрод), REJECTED (ошибка валидации/JSON). Критически важно для мониторинга доли фрода и ошибок.",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
             },
-            "inspect": false
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           },
           "mappings": [],
           "thresholds": {
@@ -172,61 +622,41 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 0
+        "y": 8
       },
-      "id": 2,
+      "id": 9,
       "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": [
-            "sum"
-          ],
-          "show": false
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
         },
-        "showHeader": true
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
-      "pluginVersion": "10.1.5",
       "targets": [
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
+            "type": "prometheus",
+            "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
           },
           "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT\n  timestamp,\n  rule_name,\n  reason,\n  correlation_id,\n  status\nFROM alert_log\nWHERE\n  $__timeFilter(timestamp)\nORDER BY timestamp DESC\nLIMIT 50",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
+          "expr": "rate(transactions_total[5m])",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
         }
       ],
-      "title": "Live Alerts Table",
-      "type": "table"
+      "title": "Transaction throughput (by result)",
+      "type": "timeseries"
     },
     {
-      "datasource": {
-        "type": "postgres",
-        "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
-      },
-      "description": "Диаграмма показывает, какие правила срабатывают чаще всего за выбранный период.",
+      "datasource": {},
+      "description": "Частота запросов к Prometheus: Показывает, сколько запросов в секунду обрабатывает сам сервер Prometheus (например, запросы от Grafana, веб-интерфейса или других инструментов). Это индикатор активности мониторинга.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -237,16 +667,27 @@
             "axisColorMode": "text",
             "axisLabel": "",
             "axisPlacement": "auto",
-            "fillOpacity": 80,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
             "gradientMode": "none",
             "hideFrom": {
               "legend": false,
               "tooltip": false,
               "viz": false
             },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
             "lineWidth": 1,
+            "pointSize": 5,
             "scaleDistribution": {
               "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
             },
             "thresholdsStyle": {
               "mode": "off"
@@ -273,30 +714,309 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 8
+        "y": 16
       },
-      "id": 1,
+      "id": 8,
       "options": {
-        "barRadius": 0,
-        "barWidth": 0.97,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
         "legend": {
           "calcs": [],
           "displayMode": "list",
           "placement": "bottom",
           "showLegend": true
         },
-        "orientation": "auto",
-        "showValue": "auto",
-        "stacking": "none",
         "tooltip": {
           "mode": "single",
           "sort": "none"
-        },
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
+        }
       },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "d77aeb2c-713e-4b89-b005-6bb881a892d3"
+          },
+          "editorMode": "code",
+          "expr": "rate(prometheus_http_requests_total[5m])",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Prometheus Query Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Потребление виртуальной памяти: Объем виртуальной памяти (в байтах), зарезервированный каждым процессом. Хотя это не физическая память, рост этой метрики может сигнализировать об утечках или неэффективном использовании ресурсов.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "d77aeb2c-713e-4b89-b005-6bb881a892d3"
+          },
+          "editorMode": "code",
+          "expr": "process_virtual_memory_bytes",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Virtual Memory Consumption",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Загрузка ЦПУ процесса: Показывает, сколько процессорного времени (коэффициент загрузки от 0 до 1) потребляет каждый из наблюдаемых процессов (prometheus и rule-engine-api) за последние 5 минут. Полезно для отслеживания высокой нагрузки.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "10.1.5",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "d77aeb2c-713e-4b89-b005-6bb881a892d3"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(process_cpu_seconds_total{mode!=\"idle\"}[5m])) by (instance)",
+          "instant": false,
+          "legendFormat": "__auto",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Process CPU Usage (5m Rate)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "c6e86cec-9a79-41df-8053-ed5efce5e5fa"
+      },
+      "description": "Отдельная панель для мониторинга только фрод-транзакций. Необходима для настройки оповещений при резком росте или аномальных значениях фрода.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "id": 1,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "10.1.5",
       "targets": [
         {
           "datasource": {
@@ -304,7 +1024,10 @@
             "uid": "ddd136bf-f8dd-4e70-ad36-b00310f0c47e"
           },
           "editorMode": "code",
+          "expr": "sum(rate(transactions_total{result=\"FRAUD\"}[1h]))",
           "format": "table",
+          "legendFormat": "__auto",
+          "range": true,
           "rawQuery": true,
           "rawSql": "SELECT\n  rule_name,\n  COUNT(log_id) AS \"Total Alerts\"\nFROM alert_log\nWHERE\n  $__timeFilter(timestamp)\nGROUP BY rule_name\nORDER BY \"Total Alerts\" DESC",
           "refId": "A",
@@ -327,8 +1050,8 @@
           }
         }
       ],
-      "title": "Alerts by Rule",
-      "type": "barchart"
+      "title": "Number of fraudulent transactions detected",
+      "type": "timeseries"
     }
   ],
   "refresh": "",
@@ -344,8 +1067,8 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Postgres_data",
-  "uid": "e7ee0bbb-3a64-44bf-abdd-f063c9a95e0c",
-  "version": 3,
+  "title": "Main_dash",
+  "uid": "b02f2438-2ff8-4705-b5f5-dcc488f129ef",
+  "version": 1,
   "weekStart": ""
 }

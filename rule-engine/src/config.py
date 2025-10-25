@@ -19,6 +19,7 @@ DATABASE_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NA
 # --- Redis Configuration ---
 REDIS_HOST = os.getenv("REDIS_HOST", "redis")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+RULES_CACHE_KEY = "active_rules_cache"
 
 # --- ML Configuration ---
 ML_MODEL_PATH = os.path.abspath(os.getenv("ML_MODEL_PATH", "resources/models/model.pkl"))
