@@ -9,12 +9,9 @@ from typing import List, Dict, Any
 from sqlalchemy.orm import Session
 from .db_service import session_scope
 from ..models.db_models import FlexibleRule
+from ..config import REDIS_HOST, REDIS_PORT, RULES_CACHE_KEY
 
 logger = logging.getLogger(__name__)
-
-REDIS_HOST = os.getenv("REDIS_HOST", "redis")
-REDIS_PORT = os.getenv("REDIS_PORT", "6379")
-RULES_CACHE_KEY = "active_rules_cache"
 
 class RuleCacheService:
     """Сервис для управления кэшем активных правил в Redis."""

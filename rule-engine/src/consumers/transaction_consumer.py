@@ -1,3 +1,5 @@
+# rule-engine/src/consumers/transaction_consumer.py
+
 import json
 import time
 import logging
@@ -7,11 +9,8 @@ from pydantic import ValidationError
 from kafka import KafkaConsumer, errors
 from ..producers.alert_producer import AlertProducer
 from ..models.schemas import TransactionData, AlertLogResponse
-from ..config import (
-    KAFKA_BOOTSTRAP_SERVERS, 
-    KAFKA_RAW_TRANSACTIONS_TOPIC,
-    KAFKA_GROUP_ID
-)
+from ..metrics import TRANSACTION_DURATION_HISTOGRAM, TRANSACTIONS_TOTAL
+from ..config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_RAW_TRANSACTIONS_TOPIC, KAFKA_GROUP_ID
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +29,8 @@ class TransactionConsumer(Thread):
         self.rule_engine = rule_engine
         self.alert_producer = alert_producer
         self.consumer: Optional[KafkaConsumer] = None
-        
-        bootstrap_servers = KAFKA_BOOTSTRAP_SERVERS.split(',') if isinstance(KAFKA_BOOTSTRAP_SERVERS, str) else KAFKA_BOOTSTRAP_SERVERS
 
+        bootstrap_servers = KAFKA_BOOTSTRAP_SERVERS.split(',') if isinstance(KAFKA_BOOTSTRAP_SERVERS, str) else KAFKA_BOOTSTRAP_SERVERS
 
         try:
             logger.info("Пауза 5 секунд, чтобы убедиться в готовности координатора Kafka.")
@@ -65,7 +63,7 @@ class TransactionConsumer(Thread):
         try:
             while self.running:
                 messages = self.consumer.poll(timeout_ms=1000)
-                
+
                 if not messages:
                     continue
 
@@ -73,9 +71,9 @@ class TransactionConsumer(Thread):
                     for msg in consumer_records:
                         if not self.running:
                             break
-                        
+
                         message_value = msg.value
-                        
+
                         if message_value is not None:
                             self._process_message(message_value)
                         else:
@@ -91,38 +89,42 @@ class TransactionConsumer(Thread):
                 self.consumer.close()
             logger.warning("Consumer закрывается.")
 
-
     def _process_message(self, transaction_dict: dict):
         """Десериализация (уже выполнена), валидация, оценка правил и отправка оповещений."""
         
-        try:
-            # 1. Валидация входящих данных
-            validated_data = TransactionData.model_validate(transaction_dict)
-            transaction_data = validated_data.model_dump()
-            
-            # 2. Обработка Rule Engine
-            alert_logs = self.rule_engine.process_transaction(transaction_data)
-            
-            # 3. Отправка алертов
-            if alert_logs:
-                logger.warning(f"Обнаружено {len(alert_logs)} алертов для TX ID: {transaction_data['correlation_id']}")
-                for alert in alert_logs:
-                    alert_json_string = json.dumps(alert, default=str)
+        tx_id = transaction_dict.get('correlation_id', 'UNKNOWN')
+        result_label = 'APPROVED'
 
-                    self.alert_producer.send_alert(
-                        alert_json_string=alert_json_string,
-                        key=transaction_data['correlation_id']
-                    )
-            else:
-                logger.info(f"Транзакция ID {transaction_data['correlation_id']} обработана, алертов нет.")
+        with TRANSACTION_DURATION_HISTOGRAM.time():
+            try:
+                validated_data = TransactionData.model_validate(transaction_dict)
+                transaction_data = validated_data.model_dump()
+                alert_logs = self.rule_engine.process_transaction(transaction_data)
 
-        except json.JSONDecodeError:
-            logger.error(f"Ошибка десериализации JSON для сообщения: {transaction_dict}...") 
-        except ValidationError as e:
-            logger.error(f"Ошибка валидации Pydantic для транзакции: {e.errors()}")
-        except Exception as e:
-            tx_id = transaction_dict.get('correlation_id', 'UNKNOWN')
-            logger.error(f"Непредвиденная ошибка при обработке транзакции ID {tx_id} в RuleEngine: {e}", exc_info=True)
+                if alert_logs:
+                    result_label = 'FRAUD'
+                    logger.warning(f"Обнаружено {len(alert_logs)} алертов для TX ID: {tx_id}")
+                    for alert in alert_logs:
+                        alert_json_string = json.dumps(alert, default=str)
+
+                        self.alert_producer.send_alert(
+                            alert_json_string=alert_json_string,
+                            key=tx_id
+                        )
+                else:
+                    logger.info(f"Транзакция ID {tx_id} обработана, алертов нет.")
+                
+            except json.JSONDecodeError:
+                result_label = 'REJECTED'
+                logger.error(f"Ошибка десериализации JSON для сообщения TX ID {tx_id}: {transaction_dict}...") 
+            except ValidationError as e:
+                result_label = 'REJECTED'
+                logger.error(f"Ошибка валидации Pydantic для транзакции TX ID {tx_id}: {e.errors()}")
+            except Exception as e:
+                result_label = 'REJECTED'
+                logger.error(f"Непредвиденная ошибка при обработке транзакции ID {tx_id} в RuleEngine: {e}", exc_info=True)
+
+        TRANSACTIONS_TOTAL.labels(result=result_label).inc()
 
     def stop(self):
         """Останавливает цикл опроса."""

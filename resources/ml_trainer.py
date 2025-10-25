@@ -1,5 +1,3 @@
-# resources/ml_trainer.py
-
 import os
 import pickle
 import logging
@@ -14,15 +12,33 @@ logger = logging.getLogger(__name__)
 MODEL_PATH = "models/model.pkl"
 
 def create_dummy_dataset(num_samples: int = 1000) -> tuple[np.ndarray, np.ndarray]:
-    """Генерирует фиктивный датасет с 4 признаками и бинарным целевым классом."""
-    logger.info(f"Генерация фиктивного датасета ({num_samples} записей)...")
+    """
+    Генерирует фиктивный датасет с 4 признаками, которые наша MLRule ожидает:
+    1. Amount (Сумма)
+    2. Device_Risk_Score (Оценка риска устройства - сильный предиктор)
+    3. Sender_ID (ID отправителя)
+    4. Recipient_ID (ID получателя)
+    """
+    logger.info(f"Генерация фиктивного датасета ({num_samples} записей) с 4 фичами...")
 
-    X = np.random.rand(num_samples, 4) * 100
-    probability_of_fraud = 0.1 + (X[:, 0] * 0.001) + (X[:, 3] * 0.005)
-    probability_of_fraud = np.clip(probability_of_fraud, 0.01, 0.9)
+    # Признак 1: Amount (Сумма от 100 до 5000)
+    X1 = np.random.uniform(100, 5000, num_samples)
+    
+    # Признак 2: Device_Risk_Score (Оценка от 0.1 до 0.99)
+    X2 = np.random.uniform(0.1, 0.99, num_samples)
+    
+    # Признаки 3 и 4: Sender/Recipient ID
+    X3 = np.random.randint(1000, 3000, num_samples)
+    X4 = np.random.randint(5000, 7000, num_samples)
+    
+    X = np.column_stack([X1, X2, X3, X4])
+
+    probability_of_fraud = 0.05 + (X[:, 1] ** 3) * 0.9
+    probability_of_fraud = np.clip(probability_of_fraud, 0.01, 0.99)
     y = (np.random.rand(num_samples) < probability_of_fraud).astype(int)
 
     logger.info(f"Сгенерировано {np.sum(y)} мошеннических и {num_samples - np.sum(y)} немошеннических записей.")
+    logger.info("Порядок признаков: [Amount, Device_Risk_Score, Sender_ID, Recipient_ID]")
     return X, y
 
 def train_and_save_model(X: np.ndarray, y: np.ndarray):

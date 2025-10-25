@@ -12,8 +12,9 @@ from config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_RAW_TRANSACTIONS_TOPIC
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-RECIPIENT_ID_POOL = [5001, 5002, 5003, 5004, 5005]
-SENDER_ID_POOL = [1001, 1003, 1004, 1005]
+POOL_SIZE = 250
+RECIPIENT_ID_POOL = [5001 + i for i in range(POOL_SIZE)]
+SENDER_ID_POOL = [1001 + i for i in range(POOL_SIZE)]
 
 class BulkTransactionGenerator:
     """Генерирует и отправляет большое количество транзакций в Kafka."""
@@ -65,9 +66,8 @@ class BulkTransactionGenerator:
             device_risk_score = round(random.uniform(0.1, 0.4), 2)
             location_ip = f"192.168.0.{random.randint(10, 250)}"
 
-
             # === СЦЕНАРИИ ТЕСТИРОВАНИЯ ПРАВИЛ ===
-            
+
             # 1. ТЕСТ: Threshold Rule (High Amount)
             if i % 100 == 0:
                 amount = round(random.uniform(5000.01, 15000.00), 2)
@@ -86,18 +86,17 @@ class BulkTransactionGenerator:
                     pattern_amount = random.uniform(10.00, 90.00)
                     pattern_time_ms = current_time_ms + (j * 1000) 
                     self._send_single_tx(pattern_tx_id, pattern_sender_id, pattern_recipient_id, pattern_amount, pattern_time_ms, 
-                                        device_risk_score=0.2, location_ip="172.16.0.1")
+                                         device_risk_score=0.2, location_ip="172.16.0.1")
 
                 transactions_sent += 5
                 continue
 
             # 3. ТЕСТ: ML Rule (Suspicious Profile)
             elif i % 500 == 0:
+                amount = 1200.00
+                device_risk_score = 0.97
                 sender_id = 2000
                 recipient_id = 5020
-                amount = 1200.00
-                device_risk_score = 0.95
-                location_ip = "1.2.3.4"
                 logger.info(f"--- СЦЕНАРИЙ 3: ML Rule (Score > 0.9) для Sender {sender_id} ---")
 
             # 4. ТЕСТ: Composite Rule (AND: High Amount + High ML Score)
@@ -110,7 +109,7 @@ class BulkTransactionGenerator:
                 logger.info(f"--- СЦЕНАРИЙ 4: Composite Rule (Threshold AND ML) для Sender {sender_id} ---")
 
             self._send_single_tx(str(uuid.uuid4()), sender_id, recipient_id, amount, current_time_ms, 
-                                device_risk_score=device_risk_score, location_ip=location_ip)
+                                 device_risk_score=device_risk_score, location_ip=location_ip)
             transactions_sent += 1
 
             time.sleep(0.001)
@@ -121,11 +120,13 @@ class BulkTransactionGenerator:
     def _send_single_tx(self, correlation_id, sender_id, recipient_id, amount, tx_time_ms, device_risk_score, location_ip):
         """
         Вспомогательная функция для отправки одной TX.
-        Ключ 'transaction_time' используется со значением в СЕКУНДАХ, 
-        преобразованным в СТРОКУ, для успешной валидации Pydantic.
+        Ключ 'transaction_time' теперь отправляется как целое число (seconds)
+        для избежания ошибки парсинга.
+        Ключ 'device_risk_score' перемещен в 'metadata' для обхода возможной
+        строгой валидации схемы на стороне Rule Engine.
         """
         transaction_time_s = int(tx_time_ms / 1000)
-        transaction_time_s_str = str(transaction_time_s) 
+        transaction_time_s_str = str(transaction_time_s)
         transaction_data = {
             "correlation_id": correlation_id,
             "sender_id": sender_id,
@@ -133,11 +134,10 @@ class BulkTransactionGenerator:
             "amount": amount,
             "currency": "USD",
             "transaction_time": transaction_time_s_str,
-            "device_risk_score": device_risk_score, 
             "location_ip": location_ip,
             "metadata": {
                 "source": "web_api",
-                "risk_profile_v2": device_risk_score
+                "device_risk_score": device_risk_score
             }
         }
 

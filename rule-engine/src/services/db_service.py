@@ -74,58 +74,66 @@ def seed_initial_rules():
             RuleModel = FlexibleRule
 
             if not session.query(RuleModel).filter(RuleModel.name == "High_Amount_Threshold").first():
+                params_dict_1 = {
+                    "field": "amount",
+                    "operator": "GREATER_THAN",
+                    "value": 5000.00,
+                    "score": 50
+                }
                 rules_to_add.append(RuleModel(
                     name="High_Amount_Threshold",
                     type="THRESHOLD",
                     priority=10,
                     status="ACTIVE",
-                    params={
-                        "field": "amount",
-                        "operator": "GREATER_THAN",
-                        "value": 5000.00,
-                        "score": 50
-                    }
+                    score=params_dict_1["score"],
+                    params=params_dict_1
                 ))
 
             if not session.query(RuleModel).filter(RuleModel.name == "Multiple_Small_Transfers").first():
+                params_dict_2 = {
+                    "window_minutes": 1,
+                    "min_count": 5,
+                    "max_amount": 100.00,
+                    "group_fields": ["sender_id", "recipient_id"],
+                    "score": 30
+                }
                 rules_to_add.append(RuleModel(
                     name="Multiple_Small_Transfers",
                     type="PATTERN",
                     priority=50,
                     status="ACTIVE",
-                    params={
-                        "window_minutes": 1,
-                        "min_count": 5,
-                        "max_amount": 100.00,
-                        "group_fields": ["sender_id", "recipient_id"],
-                        "score": 30
-                    }
+                    score=params_dict_2["score"],
+                    params=params_dict_2
                 ))
             
             if not session.query(RuleModel).filter(RuleModel.name == "ML_Score_Threshold").first():
-                 rules_to_add.append(RuleModel(
+                params_dict_3 = {
+                    "score_field": "device_risk_score",
+                    "threshold": 0.95,
+                    "score": 70
+                }
+                rules_to_add.append(RuleModel(
                     name="ML_Score_Threshold",
                     type="ML_MODEL",
                     priority=30,
                     status="ACTIVE",
-                    params={
-                        "score_field": "ml_score",
-                        "threshold": 0.95,
-                        "score": 70
-                    }
+                    score=params_dict_3["score"],
+                    params=params_dict_3
                  ))
             
             if not session.query(RuleModel).filter(RuleModel.name == "Combined_Risk").first():
+                params_dict_4 = { 
+                    "sub_rule_names": ["ML_Score_Threshold", "Multiple_Small_Transfers"],
+                    "operator": "OR",
+                    "score": 85
+                }
                 rules_to_add.append(RuleModel(
                     name="Combined_Risk",
                     type="COMPOSITE",
                     priority=100,
                     status="ACTIVE",
-                    params={
-                        "sub_rule_names": ["ML_Score_Threshold", "Multiple_Small_Transfers"],
-                        "operator": "OR",
-                        "score": 0
-                    }
+                    score=params_dict_4["score"],
+                    params=params_dict_4
                 ))
 
             if rules_to_add:

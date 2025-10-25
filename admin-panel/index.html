@@ -1,20 +1,740 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Admin Panel - Rule Engine</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financial Radar Admin Panel</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons CDN (глобальный объект 'lucide' для получения SVG) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- React & ReactDOM CDN -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
     <style>
-        body { font-family: sans-serif; text-align: center; padding-top: 50px; background-color: #f0f4f8; }
-        .container { background: white; padding: 40px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); display: inline-block; }
-        h1 { color: #333; }
-        p { color: #555; }
+        /* Стили для центрирования и базового шрифта */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f7f9fb; }
+        #root { min-height: 100vh; display: flex; justify-content: center; padding: 2rem 0; }
+        .rule-card-shadow { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06); }
+        .stat-card { background-color: white; border: 1px solid #e5e7eb; border-radius: 0.75rem; padding: 1.5rem; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <h1>🛠️ Админ-панель (Work In Progress)</h1>
-        <p>Frontend для управления правилами и мониторинга системы.</p>
-        <p>Подключен через Nginx на порт 3000.</p>
-    </div>
+
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, useMemo } = React;
+
+// Маппинг цветов для статусов
+const STATUS_COLORS = {
+    'ACTIVE': 'bg-green-100 text-green-800 border-green-300',
+    'INACTIVE': 'bg-gray-100 text-gray-800 border-gray-300',
+    'DRAFT': 'bg-yellow-100 text-yellow-800 border-yellow-300',
+};
+
+// Конфигурация типов правил для формы
+const RULE_TYPES = ['THRESHOLD', 'PATTERN', 'ML_MODEL', 'COMPOSITE'];
+const STATUS_OPTIONS = ['ACTIVE', 'INACTIVE', 'DRAFT'];
+
+// --- Вспомогательные функции и компоненты ---
+
+// Компонент Icon: использует dangerouslySetInnerHTML для безопасной вставки SVG, 
+// избегая конфликтов с React DOM.
+const Icon = ({ name, size = 'w-6 h-6', className = 'text-indigo-500' }) => {
+    // Извлекаем размер в пикселях (например, 'w-6' -> 24px)
+    const sizeMatch = size.match(/w-(\d+)|h-(\d+)/);
+    const sizeValue = sizeMatch ? (parseInt(sizeMatch[1] || sizeMatch[2], 10) * 4) : 24;
+    
+    const getIconSVG = (iconName, sizePx) => {
+        if (typeof lucide === 'undefined' || !lucide.icons || !lucide.icons[iconName]) {
+            // Генерируем невидимый span в качестве запасного варианта, чтобы не было 'X'
+            return { __html: `<span style="width:${sizePx}px;height:${sizePx}px;display:inline-block;"></span>` };
+        }
+        
+        try {
+            const iconElement = lucide.icons[iconName]({ 
+                width: sizePx, 
+                height: sizePx, 
+                color: 'currentColor', 
+                'stroke-width': 2,
+            });
+            
+            const svgString = iconElement.join('');
+            
+            return { __html: svgString };
+        } catch (e) {
+             // Генерируем невидимый span в случае ошибки рендеринга
+            return { __html: `<span style="width:${sizePx}px;height:${sizePx}px;display:inline-block;"></span>` };
+        }
+    };
+
+    return (
+        <div 
+            className={`inline-flex items-center justify-center lucide-icon ${size} ${className}`}
+            dangerouslySetInnerHTML={getIconSVG(name, sizeValue)}
+        />
+    );
+};
+
+// Компонент иконки для типа правила
+const RuleIcon = ({ type, size = 'w-6 h-6' }) => {
+    let iconName;
+    switch(type) {
+        case 'THRESHOLD':
+            iconName = 'Scale';
+            break;
+        case 'PATTERN':
+            iconName = 'Repeat2';
+            break;
+        case 'ML_MODEL':
+            iconName = 'Brain';
+            break;
+        case 'COMPOSITE':
+            iconName = 'ShieldPlus';
+            break;
+        default:
+            iconName = 'Settings';
+    }
+    return <Icon name={iconName} size={size} />;
+};
+
+// Функция для форматирования параметров (params) в читаемую строку
+const formatParams = (params, type) => {
+    if (!params) return 'Нет параметров';
+    
+    switch(type) {
+        case 'THRESHOLD':
+            return `Если ${params.field} ${params.operator === 'GREATER_THAN' ? '>' : '<'} ${params.value}, Score: ${params.score}`;
+        case 'PATTERN':
+            return `Паттерн: ${params.min_count} транзакций в ${params.window_minutes} мин. Макс. сумма: ${params.max_amount}`;
+        case 'ML_MODEL':
+            return `ML Score (${params.score_field}) > ${params.threshold}, Score: ${params.score}`;
+        case 'COMPOSITE':
+            const ruleNames = Array.isArray(params.sub_rule_names) ? params.sub_rule_names.join(', ') : 'Неизвестно';
+            return `Составное правило (${params.operator}): [${ruleNames}]`;
+        default:
+            try {
+                // Используем JSON.stringify для отладки и отображения неизвестных типов
+                return JSON.stringify(params, null, 2);
+            } catch (e) {
+                return 'Некорректный формат параметров';
+            }
+    }
+};
+
+// --- RuleModal Component ---
+
+const RuleModal = ({ rule, onClose, onSave, allRules }) => {
+    const isNew = !rule;
+    
+    // Параметры по умолчанию для нового правила
+    const defaultParams = {
+        'THRESHOLD': '{\n  "field": "amount",\n  "operator": "GREATER_THAN",\n  "value": 1000,\n  "score": 50\n}',
+        'PATTERN': '{\n  "min_count": 5,\n  "window_minutes": 60,\n  "max_amount": 500\n}',
+        'ML_MODEL': '{\n  "score_field": "ml_confidence",\n  "threshold": 0.9,\n  "score": 90\n}',
+        'COMPOSITE': '{\n  "operator": "AND",\n  "sub_rule_names": ["Rule_A", "Rule_B"]\n}',
+    };
+    
+    const initialType = rule?.type || 'THRESHOLD';
+    const initialParams = rule && rule.params ? JSON.stringify(rule.params, null, 2) : defaultParams[initialType];
+
+    const [formData, setFormData] = useState({
+        name: rule?.name || '',
+        priority: rule?.priority || 100,
+        status: rule?.status || 'DRAFT',
+        type: initialType,
+        score: rule?.score || 0,
+        params: initialParams,
+    });
+    const [paramError, setParamError] = useState(null);
+    const [saving, setSaving] = useState(false);
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+        setFormData(prev => {
+            const newState = {
+                ...prev,
+                [name]: name === 'priority' || name === 'score' ? Number(value) : value
+            };
+            
+            // Если меняется тип правила, обновляем параметры по умолчанию (только для новых правил)
+            if (name === 'type' && isNew) {
+                newState.params = defaultParams[value];
+            }
+            return newState;
+        });
+        setParamError(null);
+    };
+
+    const handleParamsChange = (e) => {
+        setFormData(prev => ({ ...prev, params: e.target.value }));
+        setParamError(null);
+    };
+
+    const validateAndSave = async (e) => {
+        e.preventDefault();
+        
+        let parsedParams;
+        try {
+            parsedParams = JSON.parse(formData.params);
+            setParamError(null);
+        } catch (error) {
+            setParamError('Ошибка: Параметры должны быть валидным JSON.');
+            return;
+        }
+
+        if (formData.name.trim() === '') {
+            setParamError('Ошибка: Название правила не может быть пустым.');
+            return;
+        }
+
+        const dataToSave = {
+            ...formData,
+            params: parsedParams,
+        };
+        
+        setSaving(true);
+        await onSave(dataToSave, isNew);
+        setSaving(false); // Завершаем состояние сохранения после onSave
+    };
+
+    // Компонент для отображения подсказок по параметрам
+    const ParamHint = ({ type }) => {
+        const hint = defaultParams[type];
+        return (
+             <pre className="text-xs text-gray-500 mt-1 p-2 bg-gray-50 border border-gray-200 rounded-lg overflow-x-auto whitespace-pre-wrap">
+                 {hint}
+             </pre>
+        );
+    };
+
+    return (
+        <div className="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto transform transition-all">
+                <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+                    <h3 className="text-2xl font-bold text-gray-800">{isNew ? 'Создать новое правило' : `Редактировать: ${rule.name}`}</h3>
+                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                         <Icon name="X" size="w-6 h-6" className="text-gray-400" />
+                    </button>
+                </div>
+                
+                <form onSubmit={validateAndSave} className="p-6 space-y-4">
+                    
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700">Название</label>
+                            <input
+                                type="text"
+                                name="name"
+                                value={formData.name}
+                                onChange={handleChange}
+                                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                placeholder="Например, High_Value_Transaction"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700">Приоритет (меньше = выше)</label>
+                            <input
+                                type="number"
+                                name="priority"
+                                value={formData.priority}
+                                onChange={handleChange}
+                                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                required
+                            />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-4">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700">Статус</label>
+                            <select
+                                name="status"
+                                value={formData.status}
+                                onChange={handleChange}
+                                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500"
+                            >
+                                {STATUS_OPTIONS.map(status => <option key={status} value={status}>{status}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700">Тип правила</label>
+                            <select
+                                name="type"
+                                value={formData.type}
+                                onChange={handleChange}
+                                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500"
+                            >
+                                {RULE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700">Оценка риска (Score)</label>
+                            <input
+                                type="number"
+                                name="score"
+                                value={formData.score}
+                                onChange={handleChange}
+                                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                required
+                            />
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700">Параметры (JSON)</label>
+                        <textarea
+                            name="params"
+                            value={formData.params}
+                            onChange={handleParamsChange}
+                            rows="8"
+                            className={`mt-1 block w-full font-mono text-sm rounded-lg shadow-inner p-3 ${paramError ? 'border-red-500 ring-red-500' : 'border-gray-300 focus:ring-indigo-500 focus:border-indigo-500'}`}
+                            required
+                        ></textarea>
+                        <p className="mt-2 text-sm font-medium text-gray-700">Пример JSON для типа {formData.type}:</p>
+                        <ParamHint type={formData.type} />
+                        {paramError && <p className="mt-2 text-sm text-red-600 flex items-center"><Icon name="AlertCircle" size="w-4 h-4" className="text-red-600 mr-1" /> {paramError}</p>}
+                    </div>
+
+                    <div className="flex justify-end pt-4 space-x-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition"
+                            disabled={saving}
+                        >
+                            Отмена
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 transition flex items-center"
+                            disabled={saving}
+                        >
+                            {saving && <Icon name="Loader" size="w-4 h-4" className="text-white mr-2 animate-spin" />}
+                            {isNew ? 'Создать правило' : 'Сохранить изменения'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+};
+
+
+// --- MonitoringDashboard Component ---
+
+const MonitoringDashboard = ({ rulesCount }) => {
+    const [stats, setStats] = useState(null);
+    const [loading, setLoading] = useState(true);
+
+    const fetchMonitoringStats = useCallback(async () => {
+        setLoading(true);
+        // Мок API-вызов для получения ключевых метрик
+        await new Promise(resolve => setTimeout(resolve, 500)); 
+        setStats({
+            decisions_per_minute: 12500 + Math.floor(Math.random() * 500), // Динамическое значение
+            avg_latency_ms: (3.5 + Math.random() * 0.5).toFixed(2),
+            active_rules_count: rulesCount,
+            last_reset: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+        setLoading(false);
+    }, [rulesCount]);
+
+    useEffect(() => {
+        fetchMonitoringStats();
+        const interval = setInterval(fetchMonitoringStats, 10000); // Обновлять каждые 10 секунд
+        return () => clearInterval(interval);
+    }, [fetchMonitoringStats]);
+
+    if (loading) {
+        return (
+            <div className="col-span-3 text-center p-8 text-gray-500">
+                <Icon name="Loader" size="w-5 h-5" className="text-gray-500 mr-2 animate-spin" /> Загрузка метрик...
+            </div>
+        );
+    }
+
+    const StatCard = ({ title, value, icon, unit, color }) => (
+        <div className="stat-card rule-card-shadow flex items-center justify-between">
+            <div>
+                <p className="text-sm font-medium text-gray-500">{title}</p>
+                <p className="mt-1 text-3xl font-bold text-gray-900">
+                    {value}
+                    {unit && <span className="text-base font-semibold text-gray-500 ml-1">{unit}</span>}
+                </p>
+            </div>
+            <Icon name={icon} size="w-8 h-8" className={color} />
+        </div>
+    );
+
+    return (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <StatCard 
+                title="Решений в минуту"
+                value={stats.decisions_per_minute.toLocaleString()}
+                icon="Zap"
+                unit=""
+                color="text-indigo-500"
+            />
+            <StatCard 
+                title="Средняя задержка"
+                value={stats.avg_latency_ms}
+                icon="Clock"
+                unit="мс"
+                color="text-green-500"
+            />
+            <StatCard 
+                title="Активных правил"
+                value={stats.active_rules_count}
+                icon="Shield"
+                unit=""
+                color="text-yellow-500"
+            />
+            
+            <div className="stat-card rule-card-shadow bg-blue-50 border-blue-200 flex flex-col justify-between">
+                 <div>
+                    <h4 className="text-lg font-bold text-blue-700 flex items-center">
+                        <Icon name="BarChart3" size="w-5 h-5" className="text-blue-700 mr-2" />
+                        Аналитика (Grafana)
+                    </h4>
+                    <p className="text-sm text-blue-600 mt-2">
+                        Используйте Grafana для визуализации метрик Rule Engine (FPR/FNR, исторические данные).
+                    </p>
+                 </div>
+                 <a href="http://localhost:3001/d/e7ee0bbb-3a64-44bf-abdd-f063c9a95e0c/postgres-data?orgId=1" className="mt-4 text-sm font-medium text-blue-600 hover:text-blue-800 flex items-center">
+                    Перейти к дашборду 
+                    <Icon name="ArrowRight" size="w-4 h-4" className="text-blue-600 ml-1" />
+                 </a>
+            </div>
+        </div>
+    );
+};
+
+
+// --- App Component ---
+
+const App = () => {
+    const [rules, setRules] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingRule, setEditingRule] = useState(null);
+    const [apiMessage, setApiMessage] = useState(null); 
+    const [isApiLoading, setIsApiLoading] = useState(false);
+
+    // Функция для получения данных
+    const fetchRules = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await fetch('/api/rules/');
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            const data = await response.json();
+            data.sort((a, b) => a.priority - b.priority);
+            setRules(data);
+        } catch (e) {
+            console.error("Fetch error:", e);
+            setError(`Ошибка загрузки: ${e.message}. Проверьте, запущен ли контейнер 'radar-rule-engine' и путь '/api/rules/'.`);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    // Общая функция для выполнения API-операций (Создание, Редактирование, Удаление)
+    const executeApiCall = useCallback(async (url, method, body = null) => {
+        setIsApiLoading(true);
+        setApiMessage(null);
+        try {
+            const response = await fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: body ? JSON.stringify(body) : undefined,
+            });
+            
+            if (!response.ok) {
+                 const errorText = await response.text();
+                 throw new Error(`API Error: ${response.status} ${response.statusText}. Детали: ${errorText.substring(0, 100)}`);
+            }
+            
+            // Перезагружаем список правил после успешной операции
+            await fetchRules(); 
+            return true;
+
+        } catch (e) {
+            console.error("API operation failed:", e);
+            setApiMessage({ type: 'error', text: e.message });
+            return false;
+        } finally {
+            setIsApiLoading(false);
+        }
+    }, [fetchRules]);
+
+    // Обработчик сохранения/создания
+    const handleSave = async (ruleData, isNew) => {
+        const method = isNew ? 'POST' : 'PUT';
+        // Используем editingRule.id, который был установлен при handleEdit
+        const url = isNew ? '/api/rules/' : `/api/rules/${editingRule.id}`;
+        
+        const body = isNew ? ruleData : { ...ruleData, id: editingRule.id };
+
+        const success = await executeApiCall(url, method, body);
+        
+        if (success) {
+            setApiMessage({ type: 'success', text: `Правило успешно ${isNew ? 'создано' : 'обновлено'}.` });
+            setIsModalOpen(false);
+            setEditingRule(null);
+        }
+    };
+    
+    // Обработчик удаления
+    const handleDelete = async (id) => {
+        // Замена alert()/confirm() на window.confirm() для совместимости в среде
+        if (!window.confirm(`Вы уверены, что хотите удалить правило ID: ${id}?`)) { 
+            return;
+        }
+
+        const success = await executeApiCall(`/api/rules/${id}`, 'DELETE');
+
+        if (success) {
+            setApiMessage({ type: 'success', text: `Правило ID ${id} успешно удалено.` });
+        }
+    };
+
+    // Открытие модального окна
+    const handleCreate = () => {
+        setEditingRule(null);
+        setIsModalOpen(true);
+        setApiMessage(null);
+    };
+
+    const handleEdit = (rule) => {
+        setEditingRule(rule);
+        setIsModalOpen(true);
+        setApiMessage(null);
+    };
+
+    const handleCloseModal = () => {
+        setIsModalOpen(false);
+        setEditingRule(null);
+    };
+
+
+    // Эффект для загрузки данных при монтировании
+    useEffect(() => {
+        fetchRules();
+    }, [fetchRules]);
+    
+    // Компонент для отображения сообщений API
+    const ApiMessageBar = ({ message }) => {
+        if (!message) return null;
+        
+        const isError = message.type === 'error';
+        const classes = isError ? 'bg-red-100 border-red-400 text-red-700' : 'bg-green-100 border-green-400 text-green-700';
+        const iconName = isError ? 'AlertOctagon' : 'CheckCircle';
+
+        // Автоматически скрывать успешное сообщение через 5 секунд
+        useEffect(() => {
+            if (message.type === 'success') {
+                const timer = setTimeout(() => setApiMessage(null), 5000);
+                return () => clearTimeout(timer);
+            }
+        }, [message]);
+
+        return (
+            <div className={`fixed top-4 right-4 p-4 rounded-lg border shadow-lg z-50 transition-opacity duration-300 flex items-start ${classes}`}>
+                <Icon name={iconName} size="w-5 h-5" className={isError ? "text-red-700 mr-3 mt-0.5 flex-shrink-0" : "text-green-700 mr-3 mt-0.5 flex-shrink-0"} />
+                <div className="flex-1">
+                    <p className="font-semibold">{isError ? 'Ошибка API' : 'Успех'}</p>
+                    <p className="text-sm">{message.text}</p>
+                </div>
+                <button onClick={() => setApiMessage(null)} className="ml-4 text-gray-600 hover:text-gray-800 flex-shrink-0">
+                    <Icon name="X" size="w-4 h-4" className="text-gray-600" />
+                </button>
+            </div>
+        );
+    };
+
+    // Компонент-заглушка для всей панели во время загрузки API
+    const GlobalLoader = () => (
+        <div className="fixed inset-0 bg-gray-900 bg-opacity-10 flex items-center justify-center z-40">
+            <div className="bg-white p-4 rounded-xl shadow-2xl flex items-center">
+                <Icon name="Loader" size="w-6 h-6" className="text-indigo-600 mr-3 animate-spin" />
+                <span className="text-gray-700 font-medium">Выполняется API-операция...</span>
+            </div>
+        </div>
+    );
+
+
+    const renderRuleCard = (rule) => {
+        const statusClass = STATUS_COLORS[rule.status] || STATUS_COLORS['INACTIVE'];
+
+        return (
+            <div key={rule.id} className="rule-card-shadow bg-white p-6 rounded-xl border border-gray-100 flex flex-col transition duration-300 hover:border-indigo-400">
+                <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-center space-x-3 min-w-0 flex-1 pr-2">
+                        <RuleIcon type={rule.type} />
+                        {/* truncate исправляет проблему с длинными именами */}
+                        <h2 className="text-xl font-semibold text-gray-800 truncate">{rule.name}</h2>
+                    </div>
+                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full border ${statusClass} flex-shrink-0`}>
+                        {rule.status}
+                    </span>
+                </div>
+
+                <div className="mb-4 text-sm text-gray-600 space-y-2">
+                    <p>
+                        <span className="font-medium text-gray-700">ID:</span> <span className="font-mono text-gray-600">{rule.id}</span>
+                    </p>
+                    <p>
+                        <span className="font-medium text-gray-700">Тип:</span> <span className="text-indigo-600 font-medium">{rule.type}</span>
+                    </p>
+                    <p>
+                        <span className="font-medium text-gray-700">Приоритет:</span> <span className="font-mono bg-yellow-50 px-2 py-0.5 rounded text-yellow-700">{rule.priority}</span>
+                    </p>
+                    <p>
+                        <span className="font-medium text-gray-700">Оценка риска (Score):</span> <span className="font-bold text-red-500">{rule.score}</span>
+                    </p>
+                </div>
+
+                <div className="mt-auto pt-4 border-t border-gray-100">
+                     <p className="text-xs font-semibold uppercase text-gray-500 mb-1">Условия:</p>
+                     <pre className="text-sm text-gray-700 bg-indigo-50 p-3 rounded-lg border border-indigo-200 shadow-inner overflow-x-auto">
+                         {formatParams(rule.params, rule.type)}
+                     </pre>
+                </div>
+
+                <div className="flex justify-end space-x-3 mt-4 pt-4 border-t border-gray-100">
+                    <button
+                        onClick={() => handleEdit(rule)}
+                        className="text-indigo-600 hover:text-indigo-800 transition duration-150 flex items-center text-sm font-medium"
+                        disabled={isApiLoading}
+                    >
+                        <Icon name="Edit" size="w-4 h-4" className="text-indigo-600 mr-1" /> Редактировать
+                    </button>
+                    <button
+                        onClick={() => handleDelete(rule.id)}
+                        className="text-red-600 hover:text-red-800 transition duration-150 flex items-center text-sm font-medium"
+                        disabled={isApiLoading}
+                    >
+                        <Icon name="Trash2" size="w-4 h-4" className="text-red-600 mr-1" /> Удалить
+                    </button>
+                </div>
+            </div>
+        );
+    };
+    
+    // Фильтруем правила, чтобы посчитать только активные (для мониторинга)
+    const activeRulesCount = useMemo(() => rules.filter(r => r.status === 'ACTIVE').length, [rules]);
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center h-full text-lg text-gray-600">
+                <Icon name="Loader" size="w-5 h-5" className="text-gray-600 mr-2 animate-spin" /> Загрузка правил...
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="max-w-4xl p-8 bg-red-50 border border-red-300 rounded-xl shadow-lg mt-10">
+                <h1 className="text-2xl font-bold text-red-700 mb-4 flex items-center">
+                    <Icon name="AlertTriangle" size="w-6 h-6" className="text-red-700 mr-2" /> Ошибка подключения
+                </h1>
+                <p className="text-red-600 font-medium">{error}</p>
+                <button 
+                    onClick={fetchRules} 
+                    className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg shadow hover:bg-red-700 transition"
+                >
+                    Повторить попытку
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div className="w-full max-w-6xl p-4">
+            {/* Панель сообщений */}
+            <ApiMessageBar message={apiMessage} />
+            
+            {/* Глобальный лоадер при операциях API */}
+            {(isApiLoading && !isModalOpen) && <GlobalLoader />}
+
+            <header className="mb-8 flex justify-between items-center">
+                <div>
+                    <h1 className="text-4xl font-extrabold text-gray-900 flex items-center">
+                        <Icon name="Activity" size="w-8 h-8" className="text-indigo-600 mr-3" />
+                        Financial Radar: Панель управления правилами
+                    </h1>
+                    <p className="text-gray-500 mt-2">Полное управление правилами обнаружения мошенничества (CRUD).</p>
+                </div>
+                
+                <button
+                    onClick={handleCreate}
+                    className="flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 transition font-medium"
+                    disabled={isApiLoading}
+                >
+                    <Icon name="PlusCircle" size="w-5 h-5" className="text-white mr-2" />
+                    Добавить правило
+                </button>
+            </header>
+
+            {/* --- РАЗДЕЛ МОНИТОРИНГА --- */}
+            <section className="mb-10">
+                <h2 className="text-2xl font-bold text-gray-800 mb-4 border-b pb-2 flex items-center">
+                    <Icon name="Monitor" size="w-6 h-6" className="text-indigo-600 mr-2" /> Мониторинг и Аналитика
+                </h2>
+                <MonitoringDashboard rulesCount={activeRulesCount} />
+            </section>
+            
+            {/* --- РАЗДЕЛ ПРАВИЛ --- */}
+            <section>
+                <h2 className="text-2xl font-bold text-gray-800 mb-6 border-b pb-2 flex items-center">
+                    <Icon name="ListChecks" size="w-6 h-6" className="text-indigo-600 mr-2" /> Список правил ({rules.length})
+                </h2>
+                <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                    {rules.length > 0 ? (
+                        rules.map(renderRuleCard)
+                    ) : (
+                        <p className="text-gray-500 col-span-full text-center p-8 border border-dashed rounded-xl">
+                            Нет правил для отображения. Нажмите "Добавить правило", чтобы создать первое.
+                        </p>
+                    )}
+                </div>
+            </section>
+            
+
+            <footer className="mt-10 pt-4 border-t border-gray-200 text-center text-sm text-gray-500">
+                ID сессии: {crypto.randomUUID().substring(0, 8)} | Обновлено: {new Date().toLocaleTimeString()}
+            </footer>
+            
+            {/* Модальное окно для создания/редактирования */}
+            {isModalOpen && (
+                <RuleModal 
+                    rule={editingRule} 
+                    onClose={handleCloseModal} 
+                    onSave={handleSave} 
+                    allRules={rules}
+                />
+            )}
+        </div>
+    );
+};
+
+// Запуск приложения
+const container = document.getElementById('root');
+const root = ReactDOM.createRoot(container);
+root.render(<App />);
+</script>
+
 </body>
 </html>
+

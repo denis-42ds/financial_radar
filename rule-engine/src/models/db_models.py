@@ -19,6 +19,7 @@ class FlexibleRule(Base):
     name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     type: Mapped[str] = mapped_column(String, nullable=False, default='THRESHOLD')
     priority: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     params: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default='ACTIVE') # 'ACTIVE', 'INACTIVE'
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
@@ -30,6 +31,7 @@ class FlexibleRule(Base):
             "name": self.name,
             "type": self.type,
             "priority": self.priority,
+            "score": self.score,
             "params": self.params,
             "status": self.status,
             "created_at": self.created_at.isoformat() if self.created_at else None,
@@ -43,6 +45,7 @@ class TransactionResult(Base):
     __tablename__ = 'transaction_results'
     correlation_id: Mapped[str] = mapped_column(String, primary_key=True, index=True)
     final_status: Mapped[str] = mapped_column(String, nullable=False, default='PROCESSED')
+    final_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tx_timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=text("now()"))
     is_reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

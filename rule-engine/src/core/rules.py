@@ -82,12 +82,20 @@ class Rule(ABC):
         self.params = params
         self.priority = priority
         self.status = status
-        self.score = score
+        self.score = params.get('score', score) if score == 0 else score
 
     @abstractmethod
     def evaluate(self, transaction: Dict[str, Any], context: RuleContext) -> RuleResult:
         """Метод, который должен быть реализован для каждого конкретного типа правила."""
         pass
+
+    def _create_alert_result(self, reason: str, time_ms: float, details: Optional[Dict[str, Any]] = None) -> RuleResult:
+        """Вспомогательный метод для создания RuleResult.alert, который гарантирует
+           включение статического веса правила (self.score) в детали."""
+        if details is None:
+            details = {}
+        details["rule_weight"] = self.score 
+        return RuleResult.alert(reason, time_ms, details)
 
 class ThresholdRule(Rule):
     """Правило, основанное на простом сравнении поля транзакции с пороговым значением."""
@@ -127,7 +135,10 @@ class ThresholdRule(Rule):
 
         exec_time = (time.perf_counter() - start_time) * 1000
 
-        return RuleResult(triggered, reason if triggered else "", exec_time)
+        if triggered:
+            return self._create_alert_result(reason, exec_time)
+        else:
+            return RuleResult.processed(exec_time)
 
 class PatternRule(Rule):
     """
@@ -153,6 +164,11 @@ class PatternRule(Rule):
         if tx_amount is None:
             exec_time = (time.perf_counter() - start_time) * 1000
             return RuleResult.skip(f"Ошибка: поле 'amount' отсутствует.", exec_time)
+
+        try:
+             float_max_amount = float(max_amount)
+        except (TypeError, ValueError):
+             float_max_amount = max_amount 
 
         if tx_amount > max_amount:
             logger.info(f"Pattern Rule '{self.name}': Пропуск. Сумма {tx_amount} > Max Amount {max_amount}.")
@@ -212,7 +228,7 @@ class PatternRule(Rule):
         exec_time = (time.perf_counter() - start_time) * 1000
 
         if triggered:
-            return RuleResult.alert(reason, exec_time, details=group_details)
+            return self._create_alert_result(reason, exec_time, details=group_details)
         else:
             return RuleResult.processed(exec_time, details={"max_count": max_count, "group_details": group_details})
 
@@ -233,12 +249,12 @@ class MLRule(Rule):
 
         self.threshold = self.params.get('threshold', 0.7)
         self.model_path = self.params.get('model_path', config.ML_MODEL_PATH)
-        self.model_version = self.params.get('model_version', 'v0.0')
+        self.model_version = self.params.get('model_version', 'v1.0')
         self.model = self._load_model()
         feature_config = self.params.get('features', {})
         self.feature_builder = FeatureBuilder(feature_config)
 
-    def _load_model(self):
+    def _load_model(self: 'MLRule'):
         """Загрузка артефакта модели один раз при старте."""
         if not self.model_path:
             logger.critical(f"MLRule {self.name}: model_path не указан. Правило не будет работать.")
@@ -268,15 +284,20 @@ class MLRule(Rule):
             )
 
         start_time = time.perf_counter()
+        tx_id = transaction.get('correlation_id', str(context.tx_time))
 
         try:
             # 1. Сбор признаков
             feature_vector = self.feature_builder.build_features(transaction, context.history_store)
+            feature_list = feature_vector[0].tolist() if isinstance(feature_vector, np.ndarray) and feature_vector.ndim == 2 else feature_vector
+            logger.info(f"MLRule {self.name} (TX: {tx_id}): Feature Vector (Input to model): {str(feature_list)}")
 
             # 2. Инференс (предсказание)
             score = self.model.predict_proba(feature_vector)[:, 1][0]
-
             inference_time_ms = (time.perf_counter() - start_time) * 1000
+            logger.warning(
+                f"MLRule {self.name} (TX: {tx_id}): RESULT: Score={score:.4f}, Threshold={self.threshold:.4f}. Triggered={score >= self.threshold}"
+            )
 
             # 3. Проверка таймаута
             if inference_time_ms > INFERENCE_TIMEOUT_MS:
@@ -291,18 +312,18 @@ class MLRule(Rule):
 
             # 5. Сбор деталей для логирования и объяснимости
             details = {
-                "score": round(float(score), 4),
+                "ml_score": round(float(score), 4),
                 "threshold": self.threshold,
                 "model_version": self.model_version,
                 "inference_time_ms": round(inference_time_ms, 2),
-                # Добавляем значения фичей для объяснимости
-                # 'top_features': {k: v[0] for k, v in zip(self.feature_builder.feature_order, feature_vector)}
+                "score": round(float(score), 4),
             }
 
             reason = f"ML Score: {details['score']} >= Threshold {self.threshold}"
 
             if triggered:
-                return RuleResult.alert(reason, inference_time_ms, details)
+                logger.critical(f"MLRule {self.name} (TX: {tx_id}): *** ALERT *** Rule triggered with score {score:.4f}!")
+                return self._create_alert_result(reason, inference_time_ms, details)
             else:
                 return RuleResult.processed(inference_time_ms, details)
 
@@ -327,6 +348,7 @@ class CompositeRule(Rule):
         exec_time = 0.0
         triggered = False
         final_reason = ""
+        details: Dict[str, Any] = {}
 
         try:
             if not sub_rule_ids:
@@ -360,6 +382,12 @@ class CompositeRule(Rule):
                 final_reason = f"Ошибка: Неизвестный оператор '{operator}'."
                 triggered = False
 
+            details['sub_rule_results'] = {
+                rule_id: res.details
+                for rule_id, res in context.sub_rule_results.items() 
+                if rule_id in sub_rule_ids
+            }
+
         except Exception as e:
             final_reason = f"КРИТИЧЕСКАЯ ОШИБКА в Composite Rule: {e}"
             logger.error(f"Правило {self.name} ({self.id}) не выполнено: {final_reason}")
@@ -368,9 +396,9 @@ class CompositeRule(Rule):
         exec_time = (time.perf_counter() - start_time) * 1000
 
         if triggered:
-            return RuleResult.alert(final_reason, exec_time)
+            return self._create_alert_result(final_reason, exec_time, details=details)
         else:
-            return RuleResult.processed(exec_time)
+            return RuleResult.processed(exec_time, details=details)
 
 RULE_TYPE_MAPPING: Dict[str, type] = {
     "THRESHOLD": ThresholdRule,

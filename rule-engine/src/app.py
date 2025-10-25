@@ -29,7 +29,6 @@ consumer_thread: Optional[TransactionConsumer] = None
 alert_producer: Optional[AlertProducer] = None
 alert_dispatcher: Optional[AlertDispatcher] = None
 
-
 app = FastAPI(
     title="Financial Radar Rule Engine MVP",
     description="Платформа обнаружения мошенничества. MVP: Гибкие правила, Kafka, PostgreSQL, Redis.",
@@ -49,14 +48,9 @@ def update_active_rules_count():
     if rule_repository:
         try:
             active_rules_data: Dict[str, int] = rule_repository.get_active_rules_by_type()
-        except AttributeError:
-            # Заглушка, если метод еще не реализован
-            active_rules_data: Dict[str, int] = {
-                'Simple': 5,
-                'Contextual': 3,
-                'Pattern': 2,
-                'ML': 1
-            }
+        except AttributeError as e:
+            logger.error(f"Не удалось получить данные об активных правилах для метрик: {e}", exc_info=True)
+            active_rules_data = {}
 
         try:
              for label_values in ACTIVE_RULES_GAUGE.collect()[0].samples:
@@ -69,7 +63,6 @@ def update_active_rules_count():
             ACTIVE_RULES_GAUGE.labels(rule_type=rule_type).set(count)
         
         logger.info("Метрика ACTIVE_RULES_GAUGE обновлена.")
-
 
 @app.on_event("startup")
 def startup_event():
