@@ -65,6 +65,10 @@ cd repozitorij-dlya-raboty-7408
 - `NGINX` (Веб-сервер/Обратный прокси для админ-панели и API)
 - `Prometheus/Grafana` (Мониторинг)
 
+## Архитектурная схема
+
+[![Architecture Diagram](resources/project_architecture.png)](resources/project_architecture.png)
+
 ## Сидирование и Топики Kafka
 Проект использует следующие топики Kafka:
 
@@ -111,6 +115,7 @@ cd repozitorij-dlya-raboty-7408
 ├── resources/                              # Ресурсы для приложения (ML-модели, дашборды)
 │   ├── ml_trainer.py                       # Скрипт для создания и сохранения ML-модели
 │   ├── grafana-dashboards.yaml             # Конфигурация Provisioning Grafana (Provider YAML)
+│   ├── fraudchaser_Financial Radar.pdf     # Презентация проекта
 │   ├── fraud_transaction_dashbord.json     # JSON-код дашборда Grafana с аналитикой транзакций
 │   └── models/                             # Сохраненные модели машинного обучения
 │       └── model.pkl                       # Пример предобученной ML-модели для оценки риска
